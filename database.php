@@ -17,6 +17,25 @@ function db(): PDO
 	return $pdo;
 }
 
+function db_has_column(string $table, string $column): bool
+{
+	static $cache = [];
+	$key = $table . '.' . $column;
+	if (array_key_exists($key, $cache)) {
+		return $cache[$key];
+	}
+	if (!preg_match('/^[a-zA-Z0-9_]+$/', $table) || !preg_match('/^[a-zA-Z0-9_]+$/', $column)) {
+		$cache[$key] = false;
+		return false;
+	}
+	$stmt = db()->prepare(
+		'SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ?'
+	);
+	$stmt->execute([$table, $column]);
+	$cache[$key] = ((int) $stmt->fetchColumn()) > 0;
+	return $cache[$key];
+}
+
 function find_user_by_username_or_email(string $identifier): ?array
 {
 	$stmt = db()->prepare('SELECT * FROM users WHERE username = ? OR email = ? LIMIT 1');
@@ -25,11 +44,11 @@ function find_user_by_username_or_email(string $identifier): ?array
 	return $user ?: null;
 }
 
-function create_user(string $username, string $email, string $password, string $role = ROLE_STAFF, ?int $linkedDoctorId = null): int
+function create_user(string $username, string $email, string $password, string $role = ROLE_RECEPTIONIST, ?int $linkedDoctorId = null): int
 {
 	$hash = password_hash($password, PASSWORD_BCRYPT);
 	$stmt = db()->prepare('INSERT INTO users (username,email,password_hash,role,linked_doctor_id) VALUES (?,?,?,?,?)');
-	$stmt->execute([$username, $email, $hash, $role, $linkedDoctorId]);
+	$stmt->execute([$username, $email, $hash, strtolower(trim($role)), $linkedDoctorId]);
 	return (int) db()->lastInsertId();
 }
 
@@ -37,17 +56,16 @@ function simple_stats(): array
 {
 	$pdo = db();
 	$counts = [];
-	foreach (
-		[
-			'patients',
-			'doctors',
-			'appointments',
-			'treatments',
-			'rooms',
-			'admissions'
-		] as $table
-	) {
-		$counts[$table] = (int) $pdo->query("SELECT COUNT(*) FROM $table")->fetchColumn();
+	$allowedTables = [
+		'patients',
+		'doctors',
+		'appointments',
+		'treatments',
+		'rooms',
+		'admissions',
+	];
+	foreach ($allowedTables as $table) {
+		$counts[$table] = (int) $pdo->query("SELECT COUNT(*) FROM `$table`")->fetchColumn();
 	}
 	return $counts;
 }
@@ -65,7 +83,7 @@ function dashboard_appointments_today(?int $doctorId = null, int $limit = 10): a
 		$sql .= ' AND a.doctor_id = ?';
 		$params[] = $doctorId;
 	}
-	$limit = (int)$limit;
+	$limit = max(1, (int) $limit);
 	$sql .= ' ORDER BY a.appointment_date ASC LIMIT ' . $limit;
 	$stmt = db()->prepare($sql);
 	$stmt->execute($params);
@@ -87,7 +105,7 @@ function dashboard_appointments_today_status_counts(?int $doctorId = null): arra
 	$stmt->execute($params);
 	$out = ['scheduled' => 0, 'completed' => 0, 'cancelled' => 0];
 	foreach ($stmt->fetchAll() as $row) {
-		$out[$row['status']] = (int)$row['c'];
+		$out[$row['status']] = (int) $row['c'];
 	}
 	return $out;
 }
@@ -104,7 +122,7 @@ function dashboard_appointments_upcoming_count(?int $doctorId = null, int $days 
 	}
 	$stmt = db()->prepare($sql);
 	$stmt->execute($params);
-	return (int)$stmt->fetchColumn();
+	return (int) $stmt->fetchColumn();
 }
 
 function rooms_occupancy_counts(): array
@@ -112,14 +130,14 @@ function rooms_occupancy_counts(): array
 	$stmt = db()->query('SELECT status, COUNT(*) AS c FROM rooms GROUP BY status');
 	$out = ['available' => 0, 'occupied' => 0, 'maintenance' => 0];
 	foreach ($stmt->fetchAll() as $row) {
-		$out[$row['status']] = (int)$row['c'];
+		$out[$row['status']] = (int) $row['c'];
 	}
 	return $out;
 }
 
 function admissions_open_list(int $limit = 10): array
 {
-	$limit = (int)$limit;
+	$limit = max(1, (int) $limit);
 	$sql = 'SELECT a.*, p.first_name AS pf, p.last_name AS pl, r.room_number
 			FROM admissions a
 			JOIN patients p ON p.id = a.patient_id
@@ -132,7 +150,7 @@ function admissions_open_list(int $limit = 10): array
 
 function doctor_recent_treatments(int $doctorId, int $limit = 10): array
 {
-	$limit = (int)$limit;
+	$limit = max(1, (int) $limit);
 	$sql = 'SELECT t.*, p.first_name AS pf, p.last_name AS pl
 			FROM treatments t
 			JOIN patients p ON p.id = t.patient_id
@@ -155,7 +173,7 @@ function list_recent_appointments(int $limit = 10, ?int $doctorId = null): array
 		$sql .= ' WHERE a.doctor_id = ?';
 		$params[] = $doctorId;
 	}
-	$limit = (int)$limit;
+	$limit = max(1, (int) $limit);
 	$sql .= ' ORDER BY a.appointment_date DESC LIMIT ' . $limit;
 	$stmt = db()->prepare($sql);
 	$stmt->execute($params);
@@ -183,33 +201,35 @@ function patients_delete(int $id): void
 	db()->prepare('DELETE FROM patients WHERE id = ?')->execute([$id]);
 }
 
-function patients_list(string $q, int $limit, int $offset): array
+function patients_list(string $q, int $limit, int $offset, bool $includeMerged = false): array
 {
 	$pdo = db();
-	$where = '';
+	$where = ' WHERE 1=1';
 	$params = [];
+	if (!$includeMerged && db_has_column('patients', 'record_status')) {
+		$where .= " AND (record_status IS NULL OR record_status <> 'merged')";
+	}
 	if ($q !== '') {
-		$where = ' AND (first_name LIKE ? OR last_name LIKE ? OR phone LIKE ? OR email LIKE ?)';
+		$where .= ' AND (first_name LIKE ? OR last_name LIKE ? OR phone LIKE ? OR email LIKE ?)';
 		$like = "%$q%";
 		$params = [$like, $like, $like, $like];
 	}
-	$limit = (int)$limit;
-	$offset = (int)$offset;
-	$list = $pdo->prepare('SELECT * FROM patients WHERE 1=1' . $where . ' ORDER BY id DESC LIMIT ' . $limit . ' OFFSET ' . $offset);
+	$limit = max(1, (int) $limit);
+	$offset = max(0, (int) $offset);
+	$list = $pdo->prepare('SELECT * FROM patients' . $where . ' ORDER BY id DESC LIMIT ' . $limit . ' OFFSET ' . $offset);
 	$list->execute($params);
 	$rows = $list->fetchAll();
-	$cnt = $pdo->prepare('SELECT COUNT(*) FROM patients WHERE 1=1' . ($q !== '' ? ' AND (first_name LIKE ? OR last_name LIKE ? OR phone LIKE ? OR email LIKE ?)' : ''));
-	if ($q !== '') {
-		$cnt->execute([$like, $like, $like, $like]);
-	} else {
-		$cnt->execute();
-	}
-	$total = (int)$cnt->fetchColumn();
+	$cnt = $pdo->prepare('SELECT COUNT(*) FROM patients' . $where);
+	$cnt->execute($params);
+	$total = (int) $cnt->fetchColumn();
 	return ['rows' => $rows, 'total' => $total];
 }
 
-function patients_options(): array
+function patients_options(bool $includeMerged = false): array
 {
+	if (!$includeMerged && db_has_column('patients', 'record_status')) {
+		return db()->query("SELECT id, first_name, last_name FROM patients WHERE record_status IS NULL OR record_status <> 'merged' ORDER BY first_name, last_name")->fetchAll();
+	}
 	return db()->query('SELECT id, first_name, last_name FROM patients ORDER BY first_name, last_name')->fetchAll();
 }
 
@@ -266,18 +286,14 @@ function doctors_list(string $q, int $limit, int $offset): array
 		$like = "%$q%";
 		$params = [$like, $like, $like, $like];
 	}
-	$limit = (int)$limit;
-	$offset = (int)$offset;
+	$limit = max(1, (int) $limit);
+	$offset = max(0, (int) $offset);
 	$list = $pdo->prepare('SELECT d.*, dept.name AS dept_name FROM doctors d LEFT JOIN departments dept ON dept.id = d.department_id' . $where . ' ORDER BY d.id DESC LIMIT ' . $limit . ' OFFSET ' . $offset);
 	$list->execute($params);
 	$rows = $list->fetchAll();
-	$cnt = $pdo->prepare('SELECT COUNT(*) FROM doctors d LEFT JOIN departments dept ON dept.id = d.department_id' . ($q !== '' ? ' AND (d.first_name LIKE ? OR d.last_name LIKE ? OR d.email LIKE ? OR d.specialization LIKE ?)' : ''));
-	if ($q !== '') {
-		$cnt->execute([$like, $like, $like, $like]);
-	} else {
-		$cnt->execute();
-	}
-	$total = (int)$cnt->fetchColumn();
+	$cnt = $pdo->prepare('SELECT COUNT(*) FROM doctors d LEFT JOIN departments dept ON dept.id = d.department_id' . $where);
+	$cnt->execute($params);
+	$total = (int) $cnt->fetchColumn();
 	return ['rows' => $rows, 'total' => $total];
 }
 
@@ -303,7 +319,7 @@ function doctors_update(int $id, array $data): void
 		trim($data['email'] ?? ''),
 		($data['phone'] ?? null) ?: null,
 		($data['specialization'] ?? null) ?: null,
-		($data['department_id'] ?? null) !== null && $data['department_id'] !== '' ? (int)$data['department_id'] : null,
+		($data['department_id'] ?? null) !== null && $data['department_id'] !== '' ? (int) $data['department_id'] : null,
 		$id,
 	]);
 }
@@ -331,20 +347,14 @@ function departments_list(string $q, int $limit, int $offset): array
 		$like = "%$q%";
 		$params = [$like, $like];
 	}
-	$limit = (int)$limit;
-	$offset = (int)$offset;
-	$querySql = 'SELECT * FROM departments' . $where . ' ORDER BY name LIMIT ' . $limit . ' OFFSET ' . $offset;
-	$stmt = $pdo->prepare($querySql);
+	$limit = max(1, (int) $limit);
+	$offset = max(0, (int) $offset);
+	$stmt = $pdo->prepare('SELECT * FROM departments' . $where . ' ORDER BY name LIMIT ' . $limit . ' OFFSET ' . $offset);
 	$stmt->execute($params);
 	$rows = $stmt->fetchAll();
-	$countSql = 'SELECT COUNT(*) FROM departments' . ($q !== '' ? ' WHERE name LIKE ? OR description LIKE ?' : '');
-	$countStmt = $pdo->prepare($countSql);
-	if ($q !== '') {
-		$countStmt->execute([$like, $like]);
-	} else {
-		$countStmt->execute();
-	}
-	$total = (int)$countStmt->fetchColumn();
+	$countStmt = $pdo->prepare('SELECT COUNT(*) FROM departments' . $where);
+	$countStmt->execute($params);
+	$total = (int) $countStmt->fetchColumn();
 	return ['rows' => $rows, 'total' => $total];
 }
 
@@ -376,8 +386,8 @@ function appointments_create(array $data): int
 {
 	$stmt = db()->prepare('INSERT INTO appointments (patient_id, doctor_id, appointment_date, status, notes) VALUES (?,?,?,?,?)');
 	$stmt->execute([
-		(int)($data['patient_id'] ?? 0),
-		(int)($data['doctor_id'] ?? 0),
+		(int) ($data['patient_id'] ?? 0),
+		(int) ($data['doctor_id'] ?? 0),
 		($data['appointment_date'] ?? ''),
 		($data['status'] ?? 'scheduled'),
 		($data['notes'] ?? null),
@@ -393,66 +403,65 @@ function appointments_delete(int $id): void
 function appointments_list(string $q, int $limit, int $offset): array
 {
 	$pdo = db();
-	$where = 'WHERE 1=1';
+	$where = ' WHERE 1=1';
 	$params = [];
 	if ($q !== '') {
 		$where .= ' AND (p.first_name LIKE ? OR p.last_name LIKE ? OR d.first_name LIKE ? OR d.last_name LIKE ? OR a.status LIKE ?)';
 		$like = "%$q%";
 		$params = [$like, $like, $like, $like, $like];
 	}
-	$limit = (int)$limit;
-	$offset = (int)$offset;
-	$sql = 'SELECT a.*, p.first_name AS pf, p.last_name AS pl, d.first_name AS df, d.last_name AS dl FROM appointments a JOIN patients p ON p.id=a.patient_id JOIN doctors d ON d.id=a.doctor_id ' . $where . ' ORDER BY a.appointment_date DESC LIMIT ' . $limit . ' OFFSET ' . $offset;
+	$limit = max(1, (int) $limit);
+	$offset = max(0, (int) $offset);
+	$sql = 'SELECT a.*, p.first_name AS pf, p.last_name AS pl, d.first_name AS df, d.last_name AS dl FROM appointments a JOIN patients p ON p.id=a.patient_id JOIN doctors d ON d.id=a.doctor_id' . $where . ' ORDER BY a.appointment_date DESC LIMIT ' . $limit . ' OFFSET ' . $offset;
 	$list = $pdo->prepare($sql);
 	$list->execute($params);
 	$rows = $list->fetchAll();
-	$cnt = $pdo->prepare('SELECT COUNT(*) FROM appointments a JOIN patients p ON p.id=a.patient_id JOIN doctors d ON d.id=a.doctor_id ' . ($q !== '' ? 'WHERE (p.first_name LIKE ? OR p.last_name LIKE ? OR d.first_name LIKE ? OR d.last_name LIKE ? OR a.status LIKE ?)' : ''));
-	if ($q !== '') {
-		$cnt->execute([$like, $like, $like, $like, $like]);
-	} else {
-		$cnt->execute();
-	}
-	$total = (int)$cnt->fetchColumn();
+	$cnt = $pdo->prepare('SELECT COUNT(*) FROM appointments a JOIN patients p ON p.id=a.patient_id JOIN doctors d ON d.id=a.doctor_id' . $where);
+	$cnt->execute($params);
+	$total = (int) $cnt->fetchColumn();
 	return ['rows' => $rows, 'total' => $total];
 }
 
 function appointments_list_for_doctor(int $doctorId, string $q, int $limit, int $offset): array
 {
 	$pdo = db();
-	$where = 'WHERE a.doctor_id = ?';
+	$where = ' WHERE a.doctor_id = ?';
 	$params = [$doctorId];
 	if ($q !== '') {
 		$where .= ' AND (p.first_name LIKE ? OR p.last_name LIKE ? OR a.status LIKE ?)';
 		$like = "%$q%";
-		$params = [$doctorId, $like, $like, $like];
+		$params[] = $like;
+		$params[] = $like;
+		$params[] = $like;
 	}
-	$limit = (int)$limit;
-	$offset = (int)$offset;
-	$sql = 'SELECT a.*, p.first_name AS pf, p.last_name AS pl, d.first_name AS df, d.last_name AS dl FROM appointments a JOIN patients p ON p.id=a.patient_id JOIN doctors d ON d.id=a.doctor_id ' . $where . ' ORDER BY a.appointment_date DESC LIMIT ' . $limit . ' OFFSET ' . $offset;
+	$limit = max(1, (int) $limit);
+	$offset = max(0, (int) $offset);
+	$sql = 'SELECT a.*, p.first_name AS pf, p.last_name AS pl, d.first_name AS df, d.last_name AS dl FROM appointments a JOIN patients p ON p.id=a.patient_id JOIN doctors d ON d.id=a.doctor_id' . $where . ' ORDER BY a.appointment_date DESC LIMIT ' . $limit . ' OFFSET ' . $offset;
 	$list = $pdo->prepare($sql);
 	$list->execute($params);
 	$rows = $list->fetchAll();
-	$cnt = $pdo->prepare('SELECT COUNT(*) FROM appointments a JOIN patients p ON p.id=a.patient_id JOIN doctors d ON d.id=a.doctor_id ' . $where);
+	$cnt = $pdo->prepare('SELECT COUNT(*) FROM appointments a JOIN patients p ON p.id=a.patient_id JOIN doctors d ON d.id=a.doctor_id' . $where);
 	$cnt->execute($params);
-	$total = (int)$cnt->fetchColumn();
+	$total = (int) $cnt->fetchColumn();
 	return ['rows' => $rows, 'total' => $total];
 }
 
 function appointments_options_recent(int $limit = 200): array
 {
-	return db()->query('SELECT id, appointment_date FROM appointments ORDER BY appointment_date DESC LIMIT ' . (int)$limit)->fetchAll();
+	$limit = max(1, (int) $limit);
+	return db()->query('SELECT id, appointment_date FROM appointments ORDER BY appointment_date DESC LIMIT ' . $limit)->fetchAll();
 }
 
 function appointments_minimal_recent(int $limit = 500): array
 {
-	$limit = (int)$limit;
+	$limit = max(1, (int) $limit);
 	$sql = 'SELECT id, appointment_date, patient_id, doctor_id FROM appointments ORDER BY appointment_date DESC LIMIT ' . $limit;
 	return db()->query($sql)->fetchAll();
 }
 
 function appointments_options_recent_for_doctor(int $doctorId, int $limit = 200): array
 {
-	$limit = (int)$limit;
+	$limit = max(1, (int) $limit);
 	$stmt = db()->prepare('SELECT id, appointment_date FROM appointments WHERE doctor_id = ? ORDER BY appointment_date DESC LIMIT ' . $limit);
 	$stmt->execute([$doctorId]);
 	return $stmt->fetchAll();
@@ -460,7 +469,7 @@ function appointments_options_recent_for_doctor(int $doctorId, int $limit = 200)
 
 function appointments_options_for_patient(int $patientId, int $limit = 200): array
 {
-	$limit = (int)$limit;
+	$limit = max(1, (int) $limit);
 	$stmt = db()->prepare('SELECT id, appointment_date FROM appointments WHERE patient_id = ? ORDER BY appointment_date DESC LIMIT ' . $limit);
 	$stmt->execute([$patientId]);
 	return $stmt->fetchAll();
@@ -468,7 +477,7 @@ function appointments_options_for_patient(int $patientId, int $limit = 200): arr
 
 function appointments_options_for_patient_and_doctor(int $patientId, int $doctorId, int $limit = 200): array
 {
-	$limit = (int)$limit;
+	$limit = max(1, (int) $limit);
 	$stmt = db()->prepare('SELECT id, appointment_date FROM appointments WHERE patient_id = ? AND doctor_id = ? ORDER BY appointment_date DESC LIMIT ' . $limit);
 	$stmt->execute([$patientId, $doctorId]);
 	return $stmt->fetchAll();
@@ -486,8 +495,8 @@ function appointments_update(int $id, array $data): void
 {
 	$stmt = db()->prepare('UPDATE appointments SET patient_id = ?, doctor_id = ?, appointment_date = ?, status = ?, notes = ? WHERE id = ?');
 	$stmt->execute([
-		(int)($data['patient_id'] ?? 0),
-		(int)($data['doctor_id'] ?? 0),
+		(int) ($data['patient_id'] ?? 0),
+		(int) ($data['doctor_id'] ?? 0),
 		($data['appointment_date'] ?? ''),
 		($data['status'] ?? 'scheduled'),
 		($data['notes'] ?? null),
@@ -500,9 +509,9 @@ function treatments_create(array $data): int
 {
 	$stmt = db()->prepare('INSERT INTO treatments (patient_id, doctor_id, appointment_id, diagnosis, treatment_date) VALUES (?,?,?,?,?)');
 	$stmt->execute([
-		(int)($data['patient_id'] ?? 0),
-		($data['doctor_id'] ?? null) !== null && $data['doctor_id'] !== '' ? (int)$data['doctor_id'] : null,
-		($data['appointment_id'] ?? null) !== null && $data['appointment_id'] !== '' ? (int)$data['appointment_id'] : null,
+		(int) ($data['patient_id'] ?? 0),
+		($data['doctor_id'] ?? null) !== null && $data['doctor_id'] !== '' ? (int) $data['doctor_id'] : null,
+		($data['appointment_id'] ?? null) !== null && $data['appointment_id'] !== '' ? (int) $data['appointment_id'] : null,
 		($data['diagnosis'] ?? null),
 		($data['treatment_date'] ?? date('Y-m-d')),
 	]);
@@ -517,57 +526,56 @@ function treatments_delete(int $id): void
 function treatments_list(string $q, int $limit, int $offset): array
 {
 	$pdo = db();
-	$where = 'WHERE 1=1';
+	$where = ' WHERE 1=1';
 	$params = [];
 	if ($q !== '') {
 		$where .= ' AND (p.first_name LIKE ? OR p.last_name LIKE ? OR d.first_name LIKE ? OR d.last_name LIKE ? OR t.diagnosis LIKE ?)';
 		$like = "%$q%";
 		$params = [$like, $like, $like, $like, $like];
 	}
-	$limit = (int)$limit;
-	$offset = (int)$offset;
-	$list = $pdo->prepare('SELECT t.*, p.first_name AS pf, p.last_name AS pl, d.first_name AS df, d.last_name AS dl FROM treatments t JOIN patients p ON p.id=t.patient_id LEFT JOIN doctors d ON d.id=t.doctor_id ' . $where . ' ORDER BY t.treatment_date DESC, t.id DESC LIMIT ' . $limit . ' OFFSET ' . $offset);
+	$limit = max(1, (int) $limit);
+	$offset = max(0, (int) $offset);
+	$list = $pdo->prepare('SELECT t.*, p.first_name AS pf, p.last_name AS pl, d.first_name AS df, d.last_name AS dl FROM treatments t JOIN patients p ON p.id=t.patient_id LEFT JOIN doctors d ON d.id=t.doctor_id' . $where . ' ORDER BY t.treatment_date DESC, t.id DESC LIMIT ' . $limit . ' OFFSET ' . $offset);
 	$list->execute($params);
 	$rows = $list->fetchAll();
-	$cnt = $pdo->prepare('SELECT COUNT(*) FROM treatments t JOIN patients p ON p.id=t.patient_id LEFT JOIN doctors d ON d.id=t.doctor_id ' . ($q !== '' ? ' WHERE (p.first_name LIKE ? OR p.last_name LIKE ? OR d.first_name LIKE ? OR d.last_name LIKE ? OR t.diagnosis LIKE ?)' : ''));
-	if ($q !== '') {
-		$cnt->execute([$like, $like, $like, $like, $like]);
-	} else {
-		$cnt->execute();
-	}
-	$total = (int)$cnt->fetchColumn();
+	$cnt = $pdo->prepare('SELECT COUNT(*) FROM treatments t JOIN patients p ON p.id=t.patient_id LEFT JOIN doctors d ON d.id=t.doctor_id' . $where);
+	$cnt->execute($params);
+	$total = (int) $cnt->fetchColumn();
 	return ['rows' => $rows, 'total' => $total];
 }
 
 function treatments_list_for_doctor(int $doctorId, string $q, int $limit, int $offset): array
 {
 	$pdo = db();
-	$where = 'WHERE t.doctor_id = ?';
+	$where = ' WHERE t.doctor_id = ?';
 	$params = [$doctorId];
 	if ($q !== '') {
 		$where .= ' AND (p.first_name LIKE ? OR p.last_name LIKE ? OR t.diagnosis LIKE ?)';
 		$like = "%$q%";
-		$params = [$doctorId, $like, $like, $like];
+		$params[] = $like;
+		$params[] = $like;
+		$params[] = $like;
 	}
-	$limit = (int)$limit;
-	$offset = (int)$offset;
-	$list = $pdo->prepare('SELECT t.*, p.first_name AS pf, p.last_name AS pl, d.first_name AS df, d.last_name AS dl FROM treatments t JOIN patients p ON p.id=t.patient_id LEFT JOIN doctors d ON d.id=t.doctor_id ' . $where . ' ORDER BY t.treatment_date DESC, t.id DESC LIMIT ' . $limit . ' OFFSET ' . $offset);
+	$limit = max(1, (int) $limit);
+	$offset = max(0, (int) $offset);
+	$list = $pdo->prepare('SELECT t.*, p.first_name AS pf, p.last_name AS pl, d.first_name AS df, d.last_name AS dl FROM treatments t JOIN patients p ON p.id=t.patient_id LEFT JOIN doctors d ON d.id=t.doctor_id' . $where . ' ORDER BY t.treatment_date DESC, t.id DESC LIMIT ' . $limit . ' OFFSET ' . $offset);
 	$list->execute($params);
 	$rows = $list->fetchAll();
-	$cnt = $pdo->prepare('SELECT COUNT(*) FROM treatments t JOIN patients p ON p.id=t.patient_id LEFT JOIN doctors d ON d.id=t.doctor_id ' . $where);
+	$cnt = $pdo->prepare('SELECT COUNT(*) FROM treatments t JOIN patients p ON p.id=t.patient_id LEFT JOIN doctors d ON d.id=t.doctor_id' . $where);
 	$cnt->execute($params);
-	$total = (int)$cnt->fetchColumn();
+	$total = (int) $cnt->fetchColumn();
 	return ['rows' => $rows, 'total' => $total];
 }
 
 function treatments_options_recent_with_patient(int $limit = 200): array
 {
-	return db()->query('SELECT t.id, t.treatment_date, p.first_name, p.last_name FROM treatments t JOIN patients p ON p.id=t.patient_id ORDER BY t.id DESC LIMIT ' . (int)$limit)->fetchAll();
+	$limit = max(1, (int) $limit);
+	return db()->query('SELECT t.id, t.treatment_date, p.first_name, p.last_name FROM treatments t JOIN patients p ON p.id=t.patient_id ORDER BY t.id DESC LIMIT ' . $limit)->fetchAll();
 }
 
 function treatments_options_recent_with_patient_for_doctor(int $doctorId, int $limit = 200): array
 {
-	$limit = (int)$limit;
+	$limit = max(1, (int) $limit);
 	$stmt = db()->prepare('SELECT t.id, t.treatment_date, p.first_name, p.last_name FROM treatments t JOIN patients p ON p.id=t.patient_id WHERE t.doctor_id = ? ORDER BY t.id DESC LIMIT ' . $limit);
 	$stmt->execute([$doctorId]);
 	return $stmt->fetchAll();
@@ -585,9 +593,9 @@ function treatments_update(int $id, array $data): void
 {
 	$stmt = db()->prepare('UPDATE treatments SET patient_id = ?, doctor_id = ?, appointment_id = ?, diagnosis = ?, treatment_date = ? WHERE id = ?');
 	$stmt->execute([
-		(int)($data['patient_id'] ?? 0),
-		($data['doctor_id'] ?? null) !== null && $data['doctor_id'] !== '' ? (int)$data['doctor_id'] : null,
-		($data['appointment_id'] ?? null) !== null && $data['appointment_id'] !== '' ? (int)$data['appointment_id'] : null,
+		(int) ($data['patient_id'] ?? 0),
+		($data['doctor_id'] ?? null) !== null && $data['doctor_id'] !== '' ? (int) $data['doctor_id'] : null,
+		($data['appointment_id'] ?? null) !== null && $data['appointment_id'] !== '' ? (int) $data['appointment_id'] : null,
 		($data['diagnosis'] ?? null),
 		($data['treatment_date'] ?? date('Y-m-d')),
 		$id,
@@ -599,11 +607,11 @@ function prescriptions_create(array $data): int
 {
 	$stmt = db()->prepare('INSERT INTO prescriptions (treatment_id, medication_id, dosage, frequency, duration_days) VALUES (?,?,?,?,?)');
 	$stmt->execute([
-		(int)($data['treatment_id'] ?? 0),
-		(int)($data['medication_id'] ?? 0),
+		(int) ($data['treatment_id'] ?? 0),
+		(int) ($data['medication_id'] ?? 0),
 		trim($data['dosage'] ?? ''),
 		trim($data['frequency'] ?? ''),
-		(int)($data['duration_days'] ?? 0),
+		(int) ($data['duration_days'] ?? 0),
 	]);
 	return (int) db()->lastInsertId();
 }
@@ -616,46 +624,46 @@ function prescriptions_delete(int $id): void
 function prescriptions_list(string $q, int $limit, int $offset): array
 {
 	$pdo = db();
-	$where = 'WHERE 1=1';
+	$where = ' WHERE 1=1';
 	$params = [];
 	if ($q !== '') {
 		$where .= ' AND (m.name LIKE ? OR p.first_name LIKE ? OR p.last_name LIKE ? OR pr.dosage LIKE ? OR pr.frequency LIKE ?)';
 		$like = "%$q%";
 		$params = [$like, $like, $like, $like, $like];
 	}
-	$limit = (int)$limit;
-	$offset = (int)$offset;
-	$list = $pdo->prepare('SELECT pr.*, m.name AS med_name, t.treatment_date, p.first_name, p.last_name FROM prescriptions pr JOIN medications m ON m.id=pr.medication_id JOIN treatments t ON t.id=pr.treatment_id JOIN patients p ON p.id=t.patient_id ' . $where . ' ORDER BY pr.id DESC LIMIT ' . $limit . ' OFFSET ' . $offset);
+	$limit = max(1, (int) $limit);
+	$offset = max(0, (int) $offset);
+	$list = $pdo->prepare('SELECT pr.*, m.name AS med_name, t.treatment_date, p.first_name, p.last_name FROM prescriptions pr JOIN medications m ON m.id=pr.medication_id JOIN treatments t ON t.id=pr.treatment_id JOIN patients p ON p.id=t.patient_id' . $where . ' ORDER BY pr.id DESC LIMIT ' . $limit . ' OFFSET ' . $offset);
 	$list->execute($params);
 	$rows = $list->fetchAll();
-	$cnt = $pdo->prepare('SELECT COUNT(*) FROM prescriptions pr JOIN medications m ON m.id=pr.medication_id JOIN treatments t ON t.id=pr.treatment_id JOIN patients p ON p.id=t.patient_id ' . ($q !== '' ? ' WHERE (m.name LIKE ? OR p.first_name LIKE ? OR p.last_name LIKE ? OR pr.dosage LIKE ? OR pr.frequency LIKE ?)' : ''));
-	if ($q !== '') {
-		$cnt->execute([$like, $like, $like, $like, $like]);
-	} else {
-		$cnt->execute();
-	}
-	$total = (int)$cnt->fetchColumn();
+	$cnt = $pdo->prepare('SELECT COUNT(*) FROM prescriptions pr JOIN medications m ON m.id=pr.medication_id JOIN treatments t ON t.id=pr.treatment_id JOIN patients p ON p.id=t.patient_id' . $where);
+	$cnt->execute($params);
+	$total = (int) $cnt->fetchColumn();
 	return ['rows' => $rows, 'total' => $total];
 }
 
 function prescriptions_list_for_doctor(int $doctorId, string $q, int $limit, int $offset): array
 {
 	$pdo = db();
-	$where = 'WHERE t.doctor_id = ?';
+	$where = ' WHERE t.doctor_id = ?';
 	$params = [$doctorId];
 	if ($q !== '') {
 		$where .= ' AND (m.name LIKE ? OR p.first_name LIKE ? OR p.last_name LIKE ? OR pr.dosage LIKE ? OR pr.frequency LIKE ?)';
 		$like = "%$q%";
-		$params = [$doctorId, $like, $like, $like, $like, $like];
+		$params[] = $like;
+		$params[] = $like;
+		$params[] = $like;
+		$params[] = $like;
+		$params[] = $like;
 	}
-	$limit = (int)$limit;
-	$offset = (int)$offset;
-	$list = $pdo->prepare('SELECT pr.*, m.name AS med_name, t.treatment_date, p.first_name, p.last_name FROM prescriptions pr JOIN medications m ON m.id=pr.medication_id JOIN treatments t ON t.id=pr.treatment_id JOIN patients p ON p.id=t.patient_id ' . $where . ' ORDER BY pr.id DESC LIMIT ' . $limit . ' OFFSET ' . $offset);
+	$limit = max(1, (int) $limit);
+	$offset = max(0, (int) $offset);
+	$list = $pdo->prepare('SELECT pr.*, m.name AS med_name, t.treatment_date, p.first_name, p.last_name FROM prescriptions pr JOIN medications m ON m.id=pr.medication_id JOIN treatments t ON t.id=pr.treatment_id JOIN patients p ON p.id=t.patient_id' . $where . ' ORDER BY pr.id DESC LIMIT ' . $limit . ' OFFSET ' . $offset);
 	$list->execute($params);
 	$rows = $list->fetchAll();
-	$cnt = $pdo->prepare('SELECT COUNT(*) FROM prescriptions pr JOIN medications m ON m.id=pr.medication_id JOIN treatments t ON t.id=pr.treatment_id JOIN patients p ON p.id=t.patient_id ' . $where);
+	$cnt = $pdo->prepare('SELECT COUNT(*) FROM prescriptions pr JOIN medications m ON m.id=pr.medication_id JOIN treatments t ON t.id=pr.treatment_id JOIN patients p ON p.id=t.patient_id' . $where);
 	$cnt->execute($params);
-	$total = (int)$cnt->fetchColumn();
+	$total = (int) $cnt->fetchColumn();
 	return ['rows' => $rows, 'total' => $total];
 }
 
@@ -671,11 +679,11 @@ function prescriptions_update(int $id, array $data): void
 {
 	$stmt = db()->prepare('UPDATE prescriptions SET treatment_id = ?, medication_id = ?, dosage = ?, frequency = ?, duration_days = ? WHERE id = ?');
 	$stmt->execute([
-		(int)($data['treatment_id'] ?? 0),
-		(int)($data['medication_id'] ?? 0),
+		(int) ($data['treatment_id'] ?? 0),
+		(int) ($data['medication_id'] ?? 0),
 		trim($data['dosage'] ?? ''),
 		trim($data['frequency'] ?? ''),
-		(int)($data['duration_days'] ?? 0),
+		(int) ($data['duration_days'] ?? 0),
 		$id,
 	]);
 }
@@ -696,24 +704,23 @@ function medications_delete(int $id): void
 function medications_list(string $q, int $limit, int $offset): array
 {
 	$pdo = db();
-	$limit = (int)$limit;
-	$offset = (int)$offset;
+	$limit = max(1, (int) $limit);
+	$offset = max(0, (int) $offset);
 	if ($q === '') {
 		$list = $pdo->prepare('SELECT * FROM medications ORDER BY name LIMIT ' . $limit . ' OFFSET ' . $offset);
 		$list->execute();
 		$rows = $list->fetchAll();
-		$cnt = $pdo->query('SELECT COUNT(*) FROM medications');
-		$total = (int)$cnt->fetchColumn();
+		$total = (int) $pdo->query('SELECT COUNT(*) FROM medications')->fetchColumn();
 		return ['rows' => $rows, 'total' => $total];
 	}
-	$where = 'WHERE (name LIKE ? OR description LIKE ?)';
-	$list = $pdo->prepare('SELECT * FROM medications ' . $where . ' ORDER BY name LIMIT ' . $limit . ' OFFSET ' . $offset);
+	$where = ' WHERE (name LIKE ? OR description LIKE ?)';
+	$list = $pdo->prepare('SELECT * FROM medications' . $where . ' ORDER BY name LIMIT ' . $limit . ' OFFSET ' . $offset);
 	$like = "%$q%";
 	$list->execute([$like, $like]);
 	$rows = $list->fetchAll();
-	$cnt = $pdo->prepare('SELECT COUNT(*) FROM medications ' . $where);
+	$cnt = $pdo->prepare('SELECT COUNT(*) FROM medications' . $where);
 	$cnt->execute([$like, $like]);
-	$total = (int)$cnt->fetchColumn();
+	$total = (int) $cnt->fetchColumn();
 	return ['rows' => $rows, 'total' => $total];
 }
 
@@ -756,13 +763,13 @@ function rooms_delete(int $id): void
 function rooms_list(string $q, int $limit, int $offset): array
 {
 	$pdo = db();
-	$limit = (int)$limit;
-	$offset = (int)$offset;
+	$limit = max(1, (int) $limit);
+	$offset = max(0, (int) $offset);
 	if ($q === '') {
 		$roomsStmt = $pdo->prepare('SELECT * FROM rooms ORDER BY room_number LIMIT ' . $limit . ' OFFSET ' . $offset);
 		$roomsStmt->execute();
 		$rows = $roomsStmt->fetchAll();
-		$total = (int)$pdo->query('SELECT COUNT(*) FROM rooms')->fetchColumn();
+		$total = (int) $pdo->query('SELECT COUNT(*) FROM rooms')->fetchColumn();
 		return ['rows' => $rows, 'total' => $total];
 	}
 	$like = "%$q%";
@@ -771,7 +778,7 @@ function rooms_list(string $q, int $limit, int $offset): array
 	$rows = $roomsStmt->fetchAll();
 	$roomsCntStmt = $pdo->prepare('SELECT COUNT(*) FROM rooms WHERE (room_number LIKE ? OR type LIKE ? OR status LIKE ?)');
 	$roomsCntStmt->execute([$like, $like, $like]);
-	$total = (int)$roomsCntStmt->fetchColumn();
+	$total = (int) $roomsCntStmt->fetchColumn();
 	return ['rows' => $rows, 'total' => $total];
 }
 
@@ -797,7 +804,7 @@ function rooms_update(int $id, array $data): void
 		$newStatus = ($data['status'] ?? 'available');
 		$cntStmt = $pdo->prepare('SELECT COUNT(*) FROM admissions WHERE room_id = ? AND discharged_on IS NULL');
 		$cntStmt->execute([$id]);
-		$open = (int)$cntStmt->fetchColumn();
+		$open = (int) $cntStmt->fetchColumn();
 		if ($open > 0 && $newStatus !== 'occupied') {
 			throw new RuntimeException('Cannot change status: room has open admissions');
 		}
@@ -830,7 +837,7 @@ function admissions_create(array $data): int
 	$pdo = db();
 	$pdo->beginTransaction();
 	try {
-		$roomId = (int)($data['room_id'] ?? 0);
+		$roomId = (int) ($data['room_id'] ?? 0);
 		$lock = $pdo->prepare('SELECT status FROM rooms WHERE id = ? FOR UPDATE');
 		$lock->execute([$roomId]);
 		$roomRow = $lock->fetch();
@@ -842,12 +849,12 @@ function admissions_create(array $data): int
 		}
 		$cntStmt = $pdo->prepare('SELECT COUNT(*) FROM admissions WHERE room_id = ? AND discharged_on IS NULL');
 		$cntStmt->execute([$roomId]);
-		if ((int)$cntStmt->fetchColumn() > 0) {
+		if ((int) $cntStmt->fetchColumn() > 0) {
 			throw new RuntimeException('Room already has an open admission');
 		}
 		$stmt = $pdo->prepare('INSERT INTO admissions (patient_id, room_id, admitted_on, discharged_on, notes) VALUES (?,?,?,NULL,?)');
 		$stmt->execute([
-			(int)($data['patient_id'] ?? 0),
+			(int) ($data['patient_id'] ?? 0),
 			$roomId,
 			($data['admitted_on'] ?? ''),
 			($data['notes'] ?? null),
@@ -874,11 +881,11 @@ function admissions_discharge(int $id): void
 		$stmt->execute([$id]);
 		$row = $stmt->fetch();
 		if ($row) {
-			$roomId = (int)$row['room_id'];
+			$roomId = (int) $row['room_id'];
 			$pdo->prepare('UPDATE admissions SET discharged_on = NOW() WHERE id = ? AND discharged_on IS NULL')->execute([$id]);
 			$cntStmt = $pdo->prepare('SELECT COUNT(*) FROM admissions WHERE room_id = ? AND discharged_on IS NULL');
 			$cntStmt->execute([$roomId]);
-			$open = (int)$cntStmt->fetchColumn();
+			$open = (int) $cntStmt->fetchColumn();
 			if ($open === 0) {
 				$pdo->prepare("UPDATE rooms SET status = 'available' WHERE id = ?")->execute([$roomId]);
 			}
@@ -902,12 +909,12 @@ function admissions_delete(int $id): void
 		$row = $stmt->fetch();
 		$pdo->prepare('DELETE FROM admissions WHERE id = ?')->execute([$id]);
 		if ($row) {
-			$roomId = (int)$row['room_id'];
+			$roomId = (int) $row['room_id'];
 			$wasOpen = $row['discharged_on'] === null;
 			if ($wasOpen) {
 				$cntStmt = $pdo->prepare('SELECT COUNT(*) FROM admissions WHERE room_id = ? AND discharged_on IS NULL');
 				$cntStmt->execute([$roomId]);
-				$open = (int)$cntStmt->fetchColumn();
+				$open = (int) $cntStmt->fetchColumn();
 				if ($open === 0) {
 					$pdo->prepare("UPDATE rooms SET status = 'available' WHERE id = ?")->execute([$roomId]);
 				}
@@ -925,14 +932,14 @@ function admissions_delete(int $id): void
 function admissions_list(string $q, int $limit, int $offset): array
 {
 	$pdo = db();
-	$limit = (int)$limit;
-	$offset = (int)$offset;
+	$limit = max(1, (int) $limit);
+	$offset = max(0, (int) $offset);
 	if ($q === '') {
 		$admStmt = $pdo->prepare('SELECT a.*, p.first_name AS pf, p.last_name AS pl, r.room_number FROM admissions a JOIN patients p ON p.id=a.patient_id JOIN rooms r ON r.id=a.room_id ORDER BY a.admitted_on DESC LIMIT ' . $limit . ' OFFSET ' . $offset);
 		$admStmt->execute();
 		$rows = $admStmt->fetchAll();
 		$admCntStmt = $pdo->query('SELECT COUNT(*) FROM admissions a JOIN patients p ON p.id=a.patient_id JOIN rooms r ON r.id=a.room_id');
-		$total = (int)$admCntStmt->fetchColumn();
+		$total = (int) $admCntStmt->fetchColumn();
 		return ['rows' => $rows, 'total' => $total];
 	}
 	$like = "%$q%";
@@ -941,7 +948,7 @@ function admissions_list(string $q, int $limit, int $offset): array
 	$rows = $admStmt->fetchAll();
 	$admCntStmt = $pdo->prepare('SELECT COUNT(*) FROM admissions a JOIN patients p ON p.id=a.patient_id JOIN rooms r ON r.id=a.room_id WHERE (p.first_name LIKE ? OR p.last_name LIKE ? OR r.room_number LIKE ?)');
 	$admCntStmt->execute([$like, $like, $like]);
-	$total = (int)$admCntStmt->fetchColumn();
+	$total = (int) $admCntStmt->fetchColumn();
 	return ['rows' => $rows, 'total' => $total];
 }
 
@@ -961,9 +968,9 @@ function admissions_update(int $id, array $data): void
 		$curStmt = $pdo->prepare('SELECT room_id, discharged_on FROM admissions WHERE id = ? FOR UPDATE');
 		$curStmt->execute([$id]);
 		$cur = $curStmt->fetch();
-		$oldRoomId = $cur ? (int)$cur['room_id'] : 0;
+		$oldRoomId = $cur ? (int) $cur['room_id'] : 0;
 		$isOpen = $cur ? ($cur['discharged_on'] === null) : false;
-		$newRoomId = (int)($data['room_id'] ?? 0);
+		$newRoomId = (int) ($data['room_id'] ?? 0);
 		if ($isOpen && $newRoomId && $newRoomId !== $oldRoomId) {
 			$lockNew = $pdo->prepare('SELECT status FROM rooms WHERE id = ? FOR UPDATE');
 			$lockNew->execute([$newRoomId]);
@@ -976,13 +983,13 @@ function admissions_update(int $id, array $data): void
 			}
 			$cntNew = $pdo->prepare('SELECT COUNT(*) FROM admissions WHERE room_id = ? AND discharged_on IS NULL');
 			$cntNew->execute([$newRoomId]);
-			if ((int)$cntNew->fetchColumn() > 0) {
+			if ((int) $cntNew->fetchColumn() > 0) {
 				throw new RuntimeException('New room already has an open admission');
 			}
 		}
 		$stmt = $pdo->prepare('UPDATE admissions SET patient_id = ?, room_id = ?, admitted_on = ?, notes = ? WHERE id = ?');
 		$stmt->execute([
-			(int)($data['patient_id'] ?? 0),
+			(int) ($data['patient_id'] ?? 0),
 			$newRoomId,
 			($data['admitted_on'] ?? ''),
 			($data['notes'] ?? null),
@@ -994,7 +1001,7 @@ function admissions_update(int $id, array $data): void
 				if ($oldRoomId) {
 					$cntStmt = $pdo->prepare('SELECT COUNT(*) FROM admissions WHERE room_id = ? AND discharged_on IS NULL');
 					$cntStmt->execute([$oldRoomId]);
-					$open = (int)$cntStmt->fetchColumn();
+					$open = (int) $cntStmt->fetchColumn();
 					if ($open === 0) {
 						$pdo->prepare("UPDATE rooms SET status = 'available' WHERE id = ?")->execute([$oldRoomId]);
 					}
@@ -1019,13 +1026,13 @@ function users_delete(int $id): void
 function users_list(string $q, int $limit, int $offset): array
 {
 	$pdo = db();
-	$limit = (int)$limit;
-	$offset = (int)$offset;
+	$limit = max(1, (int) $limit);
+	$offset = max(0, (int) $offset);
 	if ($q === '') {
 		$stmt = $pdo->prepare('SELECT * FROM users ORDER BY id DESC LIMIT ' . $limit . ' OFFSET ' . $offset);
 		$stmt->execute();
 		$rows = $stmt->fetchAll();
-		$total = (int)$pdo->query('SELECT COUNT(*) FROM users')->fetchColumn();
+		$total = (int) $pdo->query('SELECT COUNT(*) FROM users')->fetchColumn();
 		return ['rows' => $rows, 'total' => $total];
 	}
 	$like = "%$q%";
@@ -1034,7 +1041,7 @@ function users_list(string $q, int $limit, int $offset): array
 	$rows = $stmt->fetchAll();
 	$cnt = $pdo->prepare('SELECT COUNT(*) FROM users WHERE (username LIKE ? OR email LIKE ? OR role LIKE ?)');
 	$cnt->execute([$like, $like, $like]);
-	$total = (int)$cnt->fetchColumn();
+	$total = (int) $cnt->fetchColumn();
 	return ['rows' => $rows, 'total' => $total];
 }
 
@@ -1048,11 +1055,19 @@ function users_get(int $id): ?array
 
 function users_update(int $id, array $data): void
 {
+	$role = strtolower(trim((string) ($data['role'] ?? ROLE_RECEPTIONIST)));
+	$allowedRoles = defined('ALL_ROLES')
+		? ALL_ROLES
+		: ['admin', 'doctor', 'nurse', 'lab', 'mro', 'receptionist', 'staff'];
+	if (!in_array($role, $allowedRoles, true)) {
+		throw new InvalidArgumentException('Invalid user role');
+	}
+
 	$fields = [
 		'username' => trim($data['username'] ?? ''),
 		'email' => trim($data['email'] ?? ''),
-		'role' => (string)($data['role'] ?? ROLE_STAFF),
-		'linked_doctor_id' => ($data['linked_doctor_id'] ?? null) !== null && $data['linked_doctor_id'] !== '' ? (int)$data['linked_doctor_id'] : null,
+		'role' => $role,
+		'linked_doctor_id' => ($data['linked_doctor_id'] ?? null) !== null && $data['linked_doctor_id'] !== '' ? (int) $data['linked_doctor_id'] : null,
 	];
 	$sql = 'UPDATE users SET username = ?, email = ?, role = ?, linked_doctor_id = ?';
 	$params = [
@@ -1063,7 +1078,7 @@ function users_update(int $id, array $data): void
 	];
 	if (!empty($data['password'])) {
 		$sql .= ', password_hash = ?';
-		$params[] = password_hash((string)$data['password'], PASSWORD_BCRYPT);
+		$params[] = password_hash((string) $data['password'], PASSWORD_BCRYPT);
 	}
 	$sql .= ' WHERE id = ?';
 	$params[] = $id;
