@@ -1,4 +1,4 @@
-﻿<?php
+<?php
 require_once __DIR__ . '/../database.php';
 require_once __DIR__ . '/../config/rbac.php';
 
@@ -17,7 +17,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     if ($identifier === '' || $password === '') {
         flash_add('error', 'Please provide username/email and password.');
-        redirect('login.php?error=missing');
+        redirect('/HPMRMS/auth/login.php?error=missing');
         exit;
     }
 
@@ -30,13 +30,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     if ($user && isset($user['is_active']) && (int)$user['is_active'] === 0) {
         flash_add('error', 'Account is deactivated. Contact System Administrator.');
-        redirect('login.php?error=inactive');
+        redirect('/HPMRMS/auth/login.php?error=inactive');
         exit;
     }
 
     if ($user && !empty($user['locked_until']) && strtotime((string)$user['locked_until']) > time()) {
         flash_add('error', 'Account temporarily locked due to failed login attempts.');
-        redirect('login.php?error=locked');
+        redirect('/HPMRMS/auth/login.php?error=locked');
         exit;
     }
 
@@ -48,7 +48,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $stmt->execute([':att' => $attempts, ':id' => (int)$user['id']]);
         }
         flash_add('error', 'Invalid credentials.');
-        redirect('login.php?error=invalid');
+        redirect('/HPMRMS/auth/login.php?error=invalid');
         exit;
     }
 
