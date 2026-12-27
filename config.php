@@ -1,4 +1,4 @@
-<?php
+﻿<?php
 define('DB_HOST', getenv('HMS_DB_HOST') ?: '127.0.0.1');
 define('DB_NAME', getenv('HMS_DB_NAME') ?: 'hospital_management');
 define('DB_USER', getenv('HMS_DB_USER') ?: 'root');
@@ -7,8 +7,6 @@ define('DB_PASS', getenv('HMS_DB_PASS') ?: '');
 define('BASE_PATH', __DIR__);
 define('BASE_URL', getenv('HMS_BASE_URL') ?: '/');
 
-ini_set('session.cookie_httponly', '1');
-ini_set('session.use_only_cookies', '1');
 if (session_status() === PHP_SESSION_NONE) {
 	session_start();
 }
@@ -27,11 +25,13 @@ function current_user()
 	return $_SESSION['user'] ?? null;
 }
 
+if (!function_exists('require_login')) {
 function require_login(): void
 {
 	if (!is_logged_in()) {
 		redirect('../auth/login.php?error=login_required');
 	}
+}
 }
 
 function require_role(string $role): void
@@ -140,3 +140,4 @@ function get_pagination_params(int $defaultPerPage = 10): array
 	$q = trim((string)($_GET['q'] ?? ''));
 	return ['page' => $page, 'per' => $per, 'offset' => $offset, 'limit' => $per, 'q' => $q];
 }
+

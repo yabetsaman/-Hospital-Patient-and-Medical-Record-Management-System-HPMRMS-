@@ -1,0 +1,38 @@
+﻿SET NAMES utf8mb4;
+SET time_zone = '+03:00';
+
+CREATE TABLE IF NOT EXISTS lab_results (
+  result_id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  order_id BIGINT UNSIGNED NOT NULL UNIQUE,
+  result_value VARCHAR(255) NOT NULL,
+  unit VARCHAR(30) NULL,
+  reference_range VARCHAR(80) NULL,
+  abnormal_flag ENUM('NORMAL','LOW','HIGH','CRITICAL') NOT NULL DEFAULT 'NORMAL',
+  entered_by INT NOT NULL,
+  entered_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  verified_by INT NULL,
+  verified_at DATETIME NULL,
+  CONSTRAINT fk_lr_order FOREIGN KEY (order_id) REFERENCES lab_orders(order_id) ON DELETE RESTRICT,
+  CONSTRAINT fk_lr_entered FOREIGN KEY (entered_by) REFERENCES users(id) ON DELETE RESTRICT,
+  CONSTRAINT fk_lr_verified FOREIGN KEY (verified_by) REFERENCES users(id) ON DELETE RESTRICT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+ALTER TABLE users
+  ADD COLUMN role_code VARCHAR(30) NOT NULL DEFAULT 'RECEPTIONIST',
+  ADD COLUMN failed_attempts TINYINT UNSIGNED NOT NULL DEFAULT 0,
+  ADD COLUMN locked_until DATETIME NULL,
+  ADD COLUMN must_change_password TINYINT(1) NOT NULL DEFAULT 0,
+  ADD COLUMN is_active TINYINT(1) NOT NULL DEFAULT 1;
+
+ALTER TABLE patients
+  ADD COLUMN mrn VARCHAR(20) NULL UNIQUE,
+  ADD COLUMN father_name VARCHAR(60) NULL,
+  ADD COLUMN grandfather_name VARCHAR(60) NULL,
+  ADD COLUMN record_status ENUM('ACTIVE','ARCHIVED','MERGED') NOT NULL DEFAULT 'ACTIVE',
+  ADD COLUMN merged_into_patient_id INT NULL;
+
+UPDATE users SET role_code = CASE
+  WHEN role = 'admin' THEN 'ADMIN'
+  WHEN role = 'doctor' THEN 'DOCTOR'
+  ELSE 'RECEPTIONIST'
+END;

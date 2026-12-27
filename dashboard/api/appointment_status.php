@@ -1,6 +1,7 @@
 <?php
+require_once __DIR__ . '/../../config/rbac.php';
 require_once __DIR__ . '/../../database.php';
-require_any_role([ROLE_ADMIN, ROLE_STAFF, ROLE_DOCTOR]);
+require_any_role([ROLE_ADMIN, ROLE_STAFF, ROLE_DOCTOR, 'RECEPTIONIST', 'NURSE']);
 
 header('Content-Type: application/json');
 
@@ -18,8 +19,8 @@ try {
     exit;
 }
 
-$id = isset($_POST['id']) ? (int)$_POST['id'] : 0;
-$status = trim((string)($_POST['status'] ?? ''));
+$id = isset($_POST['id']) ? (int) $_POST['id'] : 0;
+$status = trim((string) ($_POST['status'] ?? ''));
 if ($id <= 0 || !in_array($status, ['scheduled', 'completed', 'cancelled'], true)) {
     http_response_code(400);
     echo json_encode(['error' => 'bad_request']);
@@ -35,9 +36,9 @@ if (!$row) {
 
 $user = current_user();
 $isDoctor = has_role(ROLE_DOCTOR);
-$doctorId = $isDoctor ? (int)($user['linked_doctor_id'] ?? 0) : 0;
+$doctorId = $isDoctor ? (int) ($user['linked_doctor_id'] ?? 0) : 0;
 if ($isDoctor) {
-    if (!$doctorId || (int)$row['doctor_id'] !== $doctorId) {
+    if (!$doctorId || (int) $row['doctor_id'] !== $doctorId) {
         http_response_code(403);
         echo json_encode(['error' => 'forbidden']);
         exit;
@@ -45,12 +46,20 @@ if ($isDoctor) {
 }
 
 $payload = [
-    'patient_id' => (int)$row['patient_id'],
-    'doctor_id' => (int)$row['doctor_id'],
+    'patient_id' => (int) $row['patient_id'],
+    'doctor_id' => (int) $row['doctor_id'],
     'appointment_date' => $row['appointment_date'],
     'status' => $status,
     'notes' => $row['notes'] ?? '',
 ];
 
 appointments_update($id, $payload);
+
+if (function_exists('audit_log')) {
+    $pdo = $GLOBALS['pdo'] ?? (function_exists('db') ? db() : null);
+    if ($pdo instanceof PDO) {
+        audit_log($pdo, 'APPOINTMENT_STATUS', 'appointments', (string) $id, ['status' => $row['status'] ?? null], ['status' => $status]);
+    }
+}
+
 echo json_encode(['ok' => true]);

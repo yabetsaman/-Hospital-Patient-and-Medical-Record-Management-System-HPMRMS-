@@ -1,10 +1,11 @@
 <?php
+require_once __DIR__ . '/../../config/rbac.php';
 require_once __DIR__ . '/../../database.php';
-require_any_role([ROLE_ADMIN, ROLE_STAFF, ROLE_DOCTOR]);
+require_any_role([ROLE_ADMIN, ROLE_STAFF, ROLE_DOCTOR, 'RECEPTIONIST', 'NURSE', 'MRO']);
 
 header('Content-Type: application/json');
 
-$patientId = isset($_GET['patient_id']) ? (int)$_GET['patient_id'] : 0;
+$patientId = isset($_GET['patient_id']) ? (int) $_GET['patient_id'] : 0;
 if ($patientId <= 0) {
     echo json_encode([]);
     exit;
@@ -12,7 +13,7 @@ if ($patientId <= 0) {
 
 $isDoctor = has_role(ROLE_DOCTOR);
 $user = current_user();
-$doctorId = $isDoctor ? (int)($user['linked_doctor_id'] ?? 0) : 0;
+$doctorId = $isDoctor ? (int) ($user['linked_doctor_id'] ?? 0) : 0;
 
 try {
     if ($isDoctor && $doctorId > 0) {
@@ -23,10 +24,10 @@ try {
     $out = [];
     foreach ($rows as $r) {
         $out[] = [
-            'id' => (int)$r['id'],
+            'id' => (int) $r['id'],
             'appointment_date' => $r['appointment_date'] ?? '',
-            'patient_id' => isset($r['patient_id']) ? (int)$r['patient_id'] : null,
-            'doctor_id' => isset($r['doctor_id']) ? (int)$r['doctor_id'] : null,
+            'patient_id' => isset($r['patient_id']) ? (int) $r['patient_id'] : null,
+            'doctor_id' => isset($r['doctor_id']) ? (int) $r['doctor_id'] : null,
         ];
     }
     echo json_encode($out);
