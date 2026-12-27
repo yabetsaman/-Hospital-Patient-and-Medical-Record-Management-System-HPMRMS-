@@ -99,7 +99,7 @@ include_once __DIR__ . '/../config.php';
 
         <?php render_flash(); ?>
 
-        <form method="post" action="login.php"
+        <form method="post" action="/HPMRMS/auth/login.php"
               class="space-y-4 bg-white p-5 rounded border shadow-sm">
 
             <div>
