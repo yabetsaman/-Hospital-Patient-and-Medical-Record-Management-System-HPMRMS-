@@ -55,6 +55,7 @@ if (!$pdo instanceof PDO) {
 }
 
 $hasLabOrders = hpm_lab_table_exists($pdo, 'lab_orders');
+$hasPatients = hpm_lab_table_exists($pdo, 'patients');
 $pkCol = $hasLabOrders ? hpm_lab_pk_column($pdo, 'lab_orders') : null;
 $role = current_role();
 $uid = current_user_id();
@@ -184,7 +185,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $hasLabOrders) {
                 throw new RuntimeException('Only RESULT_ENTERED orders can be verified.');
             }
 
-            // Two-person verification enforcement
             $enteredById = $hasEnteredBy ? (int) ($oldRow['entered_by'] ?? 0) : 0;
             if ($enteredById > 0 && $uid !== null && $enteredById === $uid) {
                 throw new RuntimeException('Two-person verification violation: you cannot verify a result you entered.');
@@ -221,8 +221,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $hasLabOrders) {
 }
 
 $statusFilter = strtoupper(trim((string) ($_GET['status'] ?? '')));
-$patients = $pdo->query('SELECT id, first_name, last_name FROM patients ORDER BY first_name, last_name LIMIT 500')
-    ->fetchAll(PDO::FETCH_ASSOC) ?: [];
+$patients = $hasPatients
+    ? ($pdo->query('SELECT id, first_name, last_name FROM patients ORDER BY first_name, last_name LIMIT 500')
+        ->fetchAll(PDO::FETCH_ASSOC) ?: [])
+    : [];
 
 $orders = [];
 if ($hasLabOrders) {
@@ -244,10 +246,13 @@ if ($hasLabOrders) {
     }
 
     $orderSql = $orderCol !== null ? "ORDER BY o.`{$orderCol}` DESC" : '';
+    $joinSql = $hasPatients ? 'LEFT JOIN patients p ON p.id = o.patient_id' : '';
+    $selectSql = $hasPatients ? 'o.*, p.first_name, p.last_name' : 'o.*';
+
     $stmt = $pdo->prepare(
-        "SELECT o.*, p.first_name, p.last_name
+        "SELECT {$selectSql}
          FROM lab_orders o
-         LEFT JOIN patients p ON p.id = o.patient_id
+         {$joinSql}
          {$where}
          {$orderSql} LIMIT 200"
     );

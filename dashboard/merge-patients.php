@@ -54,13 +54,14 @@ if (!$pdo instanceof PDO) {
     exit('Database connection not available.');
 }
 
-$hasRecordStatus = hpm_column_exists($pdo, 'patients', 'record_status');
-$hasMergedInto = hpm_column_exists($pdo, 'patients', 'merged_into_patient_id');
-$hasDob = hpm_column_exists($pdo, 'patients', 'dob');
+$hasPatients = hpm_table_exists($pdo, 'patients');
+$hasRecordStatus = $hasPatients && hpm_column_exists($pdo, 'patients', 'record_status');
+$hasMergedInto = $hasPatients && hpm_column_exists($pdo, 'patients', 'merged_into_patient_id');
+$hasDob = $hasPatients && hpm_column_exists($pdo, 'patients', 'dob');
 $hasPatientMerges = hpm_table_exists($pdo, 'patient_merges');
 
 // Handle merge submission
-if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'merge_patients') {
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'merge_patients' && $hasPatients) {
     if (function_exists('verify_csrf_or_die')) {
         verify_csrf_or_die();
     }
@@ -92,8 +93,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'merge
         }
 
         $sourceRow = $found[$sourceId];
-        $targetRow = $found[$targetId];
-
         if ($hasRecordStatus && strtolower((string) ($sourceRow['record_status'] ?? '')) === 'merged') {
             throw new RuntimeException('Source patient is already merged.');
         }
@@ -116,7 +115,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'merge
             }
         }
 
-        // Update source patient status if columns exist
         $sets = [];
         $params = [':sid' => $sourceId];
         if ($hasRecordStatus) {
@@ -131,7 +129,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'merge
             $pdo->prepare($sqlSrc)->execute($params);
         }
 
-        // Record in patient_merges if table exists
         if ($hasPatientMerges) {
             $cols = ['source_patient_id', 'target_patient_id', 'reason', 'merged_by'];
             $vals = [':src', ':tgt', ':rsn', ':uid'];
@@ -184,20 +181,28 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'merge
 }
 
 // Fetch patients list (schema-safe)
-$selectCols = ['id', 'first_name', 'last_name', 'phone'];
-if ($hasDob) {
-    $selectCols[] = 'dob';
-}
-if ($hasRecordStatus) {
-    $selectCols[] = 'record_status';
-}
-if ($hasMergedInto) {
-    $selectCols[] = 'merged_into_patient_id';
-}
+$patients = [];
+if ($hasPatients) {
+    $selectCols = ['id'];
+    foreach (['first_name', 'last_name', 'phone'] as $col) {
+        if (hpm_column_exists($pdo, 'patients', $col)) {
+            $selectCols[] = $col;
+        }
+    }
+    if ($hasDob) {
+        $selectCols[] = 'dob';
+    }
+    if ($hasRecordStatus) {
+        $selectCols[] = 'record_status';
+    }
+    if ($hasMergedInto) {
+        $selectCols[] = 'merged_into_patient_id';
+    }
 
-$patients = $pdo->query(
-    'SELECT ' . implode(', ', $selectCols) . ' FROM patients ORDER BY id DESC LIMIT 500'
-)->fetchAll(PDO::FETCH_ASSOC) ?: [];
+    $patients = $pdo->query(
+        'SELECT ' . implode(', ', $selectCols) . ' FROM patients ORDER BY id DESC LIMIT 500'
+    )->fetchAll(PDO::FETCH_ASSOC) ?: [];
+}
 
 // Preview counts for selected pair
 $previewSource = (int) ($_GET['source_id'] ?? 0);
@@ -284,7 +289,7 @@ if ($hasPatientMerges) {
                             <option value="<?= (int) $p['id'] ?>" <?= $previewSource === (int) $p['id'] ? 'selected' : '' ?>
                                 <?= $isMerged ? 'disabled' : '' ?>>
                                 #<?= (int) $p['id'] ?> —
-                                <?= htmlspecialchars((string) $p['first_name'] . ' ' . (string) $p['last_name']) ?>
+                                <?= htmlspecialchars(trim((string) ($p['first_name'] ?? '') . ' ' . (string) ($p['last_name'] ?? ''))) ?>
                                 <?= !empty($p['phone']) ? ' (' . htmlspecialchars((string) $p['phone']) . ')' : '' ?>
                                 <?= $isMerged ? ' [MERGED]' : '' ?>
                             </option>
@@ -301,7 +306,7 @@ if ($hasPatientMerges) {
                             <option value="<?= (int) $p['id'] ?>" <?= $previewTarget === (int) $p['id'] ? 'selected' : '' ?>
                                 <?= $isMerged ? 'disabled' : '' ?>>
                                 #<?= (int) $p['id'] ?> —
-                                <?= htmlspecialchars((string) $p['first_name'] . ' ' . (string) $p['last_name']) ?>
+                                <?= htmlspecialchars(trim((string) ($p['first_name'] ?? '') . ' ' . (string) ($p['last_name'] ?? ''))) ?>
                                 <?= !empty($p['phone']) ? ' (' . htmlspecialchars((string) $p['phone']) . ')' : '' ?>
                                 <?= $isMerged ? ' [MERGED]' : '' ?>
                             </option>
