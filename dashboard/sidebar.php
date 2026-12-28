@@ -110,8 +110,6 @@ $activeCls = 'bg-slate-100 text-slate-900 font-medium';
                         href="manage-patients.php">Patients</a>
                     <a class="<?= $linkBase ?> <?= $current === 'merge-patients.php' ? $activeCls : '' ?>"
                         href="merge-patients.php">Merge Patients</a>
-                    <a class="<?= $linkBase ?> <?= $current === 'manage-treatments.php' ? $activeCls : '' ?>"
-                        href="manage-treatments.php">Treatments</a>
                     <a class="<?= $linkBase ?> <?= $current === 'lab-orders.php' ? $activeCls : '' ?>"
                         href="lab-orders.php">Lab Orders</a>
                     <a class="<?= $linkBase ?> <?= $current === 'audit-logs.php' ? $activeCls : '' ?>"
