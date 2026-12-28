@@ -1,10 +1,10 @@
-﻿<?php
+<?php
 require_once __DIR__ . '/../config/rbac.php';
-require_roles(['RECEPTIONIST', 'DOCTOR', 'NURSE', 'MRO', 'STAFF', 'ADMIN']);
+require_roles(['RECEPTIONIST', 'DOCTOR', 'NURSE', 'MRO', 'LAB', 'STAFF', 'ADMIN']);
 ?>
 <?php
 require_once __DIR__ . '/../database.php';
-require_any_role([ROLE_ADMIN, ROLE_STAFF, ROLE_DOCTOR]);
+require_any_role([ROLE_ADMIN, ROLE_STAFF, ROLE_DOCTOR, ROLE_LAB, ROLE_NURSE, ROLE_RECEPTIONIST, ROLE_MRO]);
 $isDoctor = has_role(ROLE_DOCTOR);
 
 function hpm_db_pdo(): ?PDO
@@ -100,7 +100,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'creat
 
   if ($duplicates && !$confirmed) {
     $draftInput = $_POST;
-    flash_add('warning', 'ሊመሳሰል የሚችል ታካሚ ተገኝቷል። አዲስ መዝገብ ለመፍጠር ከታች ያለውን ማረጋገጫ ምልክት ያድርጉ።');
+    flash_add('warning', '????? ???? ??? ?????? ??? ???? ????? ??? ???? ????? ???? ?????');
   } else {
     if (empty($_POST['mrn'])) {
       $_POST['mrn'] = hpm_next_mrn($conn, $hasMrn);
@@ -127,7 +127,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'updat
   if ($id > 0) {
     $existing = patients_get($id);
     if (!empty($existing['mrn'])) {
-      $_POST['mrn'] = $existing['mrn']; // ቋሚ MRN እንዳይቀየር
+      $_POST['mrn'] = $existing['mrn']; // ?? MRN ???????
     } else {
       unset($_POST['mrn']);
     }
@@ -205,12 +205,12 @@ $pages = (int) ceil(max(1, (int) $data['total']) / $p['per']);
 
     <?php if ($duplicates): ?>
       <div class="mb-4 rounded border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900">
-        <div class="font-semibold mb-1">ሊመሳሰሉ የሚችሉ ነባር ታካሚዎች፦</div>
+        <div class="font-semibold mb-1">????? ???? ??? ??????</div>
         <ul class="list-disc ml-5 space-y-1">
           <?php foreach ($duplicates as $d): ?>
             <li>
               <?= htmlspecialchars(
-                ($d['mrn'] ?? 'No MRN') . ' — ' .
+                ($d['mrn'] ?? 'No MRN') . ' � ' .
                 ($d['first_name'] ?? '') . ' ' . ($d['last_name'] ?? '') .
                 (!empty($d['birthdate']) ? ' (DOB: ' . $d['birthdate'] . ')' : '') .
                 (!empty($d['phone']) ? ' (Phone: ' . $d['phone'] . ')' : '')
@@ -300,7 +300,7 @@ $pages = (int) ceil(max(1, (int) $data['total']) / $p['per']);
         <?php if ($duplicates): ?>
           <label class="inline-flex items-center gap-2 text-sm text-amber-900">
             <input type="checkbox" name="confirm_duplicate" value="1" required>
-            ተመሳሳይ ታካሚ ቢኖርም አዲስ MRN ሰጥቶ መመዝገብ እፈልጋለሁ
+            ????? ??? ???? ??? MRN ??? ????? ??????
           </label>
         <?php endif; ?>
 
