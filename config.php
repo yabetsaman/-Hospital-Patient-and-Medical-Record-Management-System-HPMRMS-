@@ -29,7 +29,10 @@ const ALL_ROLES = [
 	ROLE_STAFF,
 ];
 
-if (file_exists(__DIR__ . '/rbac.php')) {
+// Load central RBAC helper from config/rbac.php
+if (file_exists(__DIR__ . '/config/rbac.php')) {
+	require_once __DIR__ . '/config/rbac.php';
+} elseif (file_exists(__DIR__ . '/rbac.php')) {
 	require_once __DIR__ . '/rbac.php';
 }
 
@@ -50,7 +53,15 @@ if (!function_exists('current_user')) {
 if (!function_exists('current_role')) {
 	function current_role(): string
 	{
-		return strtolower(trim((string) (current_user()['role'] ?? '')));
+		$role = $_SESSION['user']['role_code']
+			?? $_SESSION['user']['role']
+			?? $_SESSION['role_code']
+			?? $_SESSION['role']
+			?? '';
+		if (function_exists('normalize_role_code')) {
+			return normalize_role_code((string) $role);
+		}
+		return strtoupper(trim((string) $role));
 	}
 }
 
@@ -68,18 +79,31 @@ if (!function_exists('require_login')) {
 if (!function_exists('has_role')) {
 	function has_role(string $role): bool
 	{
-		return strtolower(current_role()) === strtolower(trim($role));
+		$cur = function_exists('normalize_role_code')
+			? normalize_role_code(current_role())
+			: strtoupper(trim(current_role()));
+		$target = function_exists('normalize_role_code')
+			? normalize_role_code($role)
+			: strtoupper(trim($role));
+		return $cur !== '' && $cur === $target;
 	}
 }
 
 if (!function_exists('has_any_role')) {
 	function has_any_role(array $roles): bool
 	{
-		$cur = strtolower(current_role());
+		$cur = function_exists('normalize_role_code')
+			? normalize_role_code(current_role())
+			: strtoupper(trim(current_role()));
 		if ($cur === '') {
 			return false;
 		}
-		$allowed = array_map(static fn($r) => strtolower(trim((string) $r)), $roles);
+		$allowed = array_map(
+			static fn($r) => function_exists('normalize_role_code')
+				? normalize_role_code((string) $r)
+				: strtoupper(trim((string) $r)),
+			$roles
+		);
 		return in_array($cur, $allowed, true);
 	}
 }
