@@ -3,6 +3,58 @@ if (php_sapi_name() !== 'cli' && session_status() === PHP_SESSION_NONE && !heade
     session_start();
 }
 
+// Role constants aligned with SRS v2.3 & existing API endpoints
+if (!defined('ROLE_ADMIN')) {
+    define('ROLE_ADMIN', 'ADMIN');
+}
+if (!defined('ROLE_RECEPTIONIST')) {
+    define('ROLE_RECEPTIONIST', 'RECEPTIONIST');
+}
+if (!defined('ROLE_DOCTOR')) {
+    define('ROLE_DOCTOR', 'DOCTOR');
+}
+if (!defined('ROLE_NURSE')) {
+    define('ROLE_NURSE', 'NURSE');
+}
+if (!defined('ROLE_LAB_TECH')) {
+    define('ROLE_LAB_TECH', 'LAB_TECH');
+}
+if (!defined('ROLE_MRO')) {
+    define('ROLE_MRO', 'MRO');
+}
+if (!defined('ROLE_STAFF')) {
+    define('ROLE_STAFF', 'RECEPTIONIST');
+}
+
+if (!function_exists('rbac_is_json_request')) {
+    function rbac_is_json_request(): bool
+    {
+        $uri = (string) ($_SERVER['REQUEST_URI'] ?? '');
+        $accept = strtolower((string) ($_SERVER['HTTP_ACCEPT'] ?? ''));
+        $requestedWith = strtolower((string) ($_SERVER['HTTP_X_REQUESTED_WITH'] ?? ''));
+
+        return str_contains($uri, '/api/')
+            || str_contains($accept, 'application/json')
+            || $requestedWith === 'xmlhttprequest';
+    }
+}
+
+if (!function_exists('rbac_json_error')) {
+    function rbac_json_error(int $status, string $error, string $message): void
+    {
+        if (!headers_sent()) {
+            http_response_code($status);
+            header('Content-Type: application/json; charset=utf-8');
+        }
+        echo json_encode([
+            'ok' => false,
+            'error' => $error,
+            'message' => $message,
+        ], JSON_UNESCAPED_UNICODE);
+        exit;
+    }
+}
+
 if (!function_exists('normalize_role_code')) {
     function normalize_role_code(?string $role): string
     {
@@ -15,13 +67,26 @@ if (!function_exists('normalize_role_code')) {
             'SYSTEM_ADMIN' => 'ADMIN',
             'REGISTRAR' => 'RECEPTIONIST',
             'FRONTDESK' => 'RECEPTIONIST',
-            'LAB_TECH' => 'LAB',
-            'LABORATORY' => 'LAB',
+            'RECEPTION' => 'RECEPTIONIST',
+            'LAB' => 'LAB_TECH',
+            'LAB_TECH' => 'LAB_TECH',
+            'LABORATORY' => 'LAB_TECH',
             'RECORDS' => 'MRO',
             'MEDICAL_RECORDS' => 'MRO',
-            'STAFF_MEMBER' => 'STAFF',
+            'STAFF' => 'RECEPTIONIST',
+            'STAFF_MEMBER' => 'RECEPTIONIST',
         ];
         return $aliases[$r] ?? $r;
+    }
+}
+
+if (!function_exists('current_user')) {
+    function current_user(): ?array
+    {
+        if (isset($_SESSION['user']) && is_array($_SESSION['user'])) {
+            return $_SESSION['user'];
+        }
+        return null;
     }
 }
 
@@ -45,9 +110,24 @@ if (!function_exists('current_user_id')) {
     }
 }
 
+if (!function_exists('has_role')) {
+    function has_role(string $role): bool
+    {
+        return current_role() === normalize_role_code($role);
+    }
+}
+
 if (!function_exists('rbac_redirect_login')) {
     function rbac_redirect_login(string $query = ''): void
     {
+        if (rbac_is_json_request()) {
+            $reason = str_contains($query, 'timeout=1') ? 'session_timeout' : 'unauthorized';
+            $msg = $reason === 'session_timeout'
+                ? 'Session expired due to inactivity.'
+                : 'Authentication is required.';
+            rbac_json_error(401, $reason, $msg);
+        }
+
         $base = defined('BASE_URL') ? rtrim((string) BASE_URL, '/') : '/HPMRMS';
         $url = ($base !== '' ? $base : '') . '/auth/login.php' . ($query !== '' ? '?' . ltrim($query, '?') : '');
         if (!headers_sent()) {
@@ -63,7 +143,8 @@ if (!function_exists('require_login')) {
         if (current_user_id() === null) {
             rbac_redirect_login('error=login_required');
         }
-        $idleLimit = 1800; // 30 minutes
+
+        $idleLimit = 1800; // 30 minutes (FR-074)
         if (isset($_SESSION['last_activity']) && (time() - (int) $_SESSION['last_activity']) > $idleLimit) {
             $_SESSION = [];
             if (ini_get('session.use_cookies')) {
@@ -83,6 +164,7 @@ if (!function_exists('require_login')) {
             }
             rbac_redirect_login('timeout=1');
         }
+
         $_SESSION['last_activity'] = time();
     }
 }
@@ -95,6 +177,9 @@ if (!function_exists('require_roles')) {
         $allowed = array_values(array_filter(array_map('normalize_role_code', $allowedRoles)));
 
         if ($blockAdminFromClinical && $role === 'ADMIN' && !in_array('ADMIN', $allowed, true)) {
+            if (rbac_is_json_request()) {
+                rbac_json_error(403, 'forbidden_clinical_access', 'System Administrators are restricted from clinical records.');
+            }
             if (!headers_sent()) {
                 http_response_code(403);
             }
@@ -102,11 +187,76 @@ if (!function_exists('require_roles')) {
         }
 
         if ($role === '' || !in_array($role, $allowed, true)) {
+            if (rbac_is_json_request()) {
+                rbac_json_error(403, 'forbidden', 'Insufficient role permissions.');
+            }
             if (!headers_sent()) {
                 http_response_code(403);
             }
             exit('403 Forbidden: Insufficient role permissions.');
         }
+    }
+}
+
+if (!function_exists('require_any_role')) {
+    function require_any_role(array $allowedRoles, bool $blockAdminFromClinical = true): void
+    {
+        require_roles($allowedRoles, $blockAdminFromClinical);
+    }
+}
+
+if (!function_exists('csrf_token')) {
+    function csrf_token(): string
+    {
+        if (empty($_SESSION['csrf_token']) || !is_string($_SESSION['csrf_token'])) {
+            $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
+        }
+        return $_SESSION['csrf_token'];
+    }
+}
+
+if (!function_exists('verify_csrf_or_die')) {
+    function verify_csrf_or_die(): void
+    {
+        $token = (string) ($_POST['csrf_token'] ?? $_SERVER['HTTP_X_CSRF_TOKEN'] ?? '');
+        $sessionToken = (string) ($_SESSION['csrf_token'] ?? '');
+
+        if ($sessionToken === '' || $token === '' || !hash_equals($sessionToken, $token)) {
+            if (rbac_is_json_request()) {
+                rbac_json_error(400, 'bad_csrf', 'Invalid or missing CSRF token.');
+            }
+            if (!headers_sent()) {
+                http_response_code(400);
+            }
+            exit('400 Bad Request: Invalid CSRF token.');
+        }
+    }
+}
+
+if (!function_exists('validate_password_policy')) {
+    /**
+     * Enforces SRS FR-070: >= 10 chars, upper, lower, digit, and special character.
+     * @return string[] List of validation error messages (empty when valid).
+     */
+    function validate_password_policy(string $password): array
+    {
+        $errors = [];
+        if (strlen($password) < 10) {
+            $errors[] = 'Password must be at least 10 characters long.';
+        }
+        if (!preg_match('/[A-Z]/', $password)) {
+            $errors[] = 'Password must include at least one uppercase letter.';
+        }
+        if (!preg_match('/[a-z]/', $password)) {
+            $errors[] = 'Password must include at least one lowercase letter.';
+        }
+        if (!preg_match('/\d/', $password)) {
+            $errors[] = 'Password must include at least one number.';
+        }
+        if (!preg_match('/[^A-Za-z0-9]/', $password)) {
+            $errors[] = 'Password must include at least one special character.';
+        }
+        return $errors;
     }
 }
 

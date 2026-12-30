@@ -11,23 +11,43 @@ if (session_status() === PHP_SESSION_NONE && !headers_sent()) {
 	session_start();
 }
 
-const ROLE_ADMIN = 'admin';
-const ROLE_DOCTOR = 'doctor';
-const ROLE_NURSE = 'nurse';
-const ROLE_LAB = 'lab';
-const ROLE_MRO = 'mro';
-const ROLE_RECEPTIONIST = 'receptionist';
-const ROLE_STAFF = 'staff'; // Backward-compatibility alias
+// Define ROLE_* constants only if not already defined by config/rbac.php
+if (!defined('ROLE_ADMIN')) {
+	define('ROLE_ADMIN', 'ADMIN');
+}
+if (!defined('ROLE_DOCTOR')) {
+	define('ROLE_DOCTOR', 'DOCTOR');
+}
+if (!defined('ROLE_NURSE')) {
+	define('ROLE_NURSE', 'NURSE');
+}
+if (!defined('ROLE_LAB_TECH')) {
+	define('ROLE_LAB_TECH', 'LAB_TECH');
+}
+if (!defined('ROLE_LAB')) {
+	define('ROLE_LAB', ROLE_LAB_TECH);
+}
+if (!defined('ROLE_MRO')) {
+	define('ROLE_MRO', 'MRO');
+}
+if (!defined('ROLE_RECEPTIONIST')) {
+	define('ROLE_RECEPTIONIST', 'RECEPTIONIST');
+}
+if (!defined('ROLE_STAFF')) {
+	define('ROLE_STAFF', 'RECEPTIONIST');
+}
 
-const ALL_ROLES = [
-	ROLE_ADMIN,
-	ROLE_DOCTOR,
-	ROLE_NURSE,
-	ROLE_LAB,
-	ROLE_MRO,
-	ROLE_RECEPTIONIST,
-	ROLE_STAFF,
-];
+if (!defined('ALL_ROLES')) {
+	define('ALL_ROLES', [
+		ROLE_ADMIN,
+		ROLE_DOCTOR,
+		ROLE_NURSE,
+		ROLE_LAB_TECH,
+		ROLE_MRO,
+		ROLE_RECEPTIONIST,
+		ROLE_STAFF,
+	]);
+}
 
 // Load central RBAC helper from config/rbac.php
 if (file_exists(__DIR__ . '/config/rbac.php')) {
@@ -39,7 +59,9 @@ if (file_exists(__DIR__ . '/config/rbac.php')) {
 if (!function_exists('is_logged_in')) {
 	function is_logged_in(): bool
 	{
-		return isset($_SESSION['user']) && $_SESSION['user'] !== null;
+		return function_exists('current_user_id')
+			? current_user_id() !== null
+			: (isset($_SESSION['user']) && $_SESSION['user'] !== null);
 	}
 }
 
@@ -111,6 +133,10 @@ if (!function_exists('has_any_role')) {
 if (!function_exists('require_role')) {
 	function require_role(string $role): void
 	{
+		if (function_exists('require_roles')) {
+			require_roles([$role], false);
+			return;
+		}
 		require_login();
 		if (!has_role($role)) {
 			http_response_code(403);
@@ -123,6 +149,10 @@ if (!function_exists('require_role')) {
 if (!function_exists('require_any_role')) {
 	function require_any_role(array $roles): void
 	{
+		if (function_exists('require_roles')) {
+			require_roles($roles, false);
+			return;
+		}
 		require_login();
 		if (!has_any_role($roles)) {
 			http_response_code(403);
