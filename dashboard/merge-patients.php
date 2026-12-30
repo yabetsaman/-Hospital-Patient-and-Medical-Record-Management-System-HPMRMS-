@@ -1,13 +1,15 @@
 <?php
-require_once __DIR__ . '/../database.php';
 require_once __DIR__ . '/../config/rbac.php';
+require_roles(['RECEPTIONIST', 'DOCTOR', 'NURSE', 'MRO', 'LAB', 'STAFF', 'ADMIN']);
+require_once __DIR__ . '/../database.php';
+require_any_role([ROLE_ADMIN, ROLE_STAFF, ROLE_DOCTOR, ROLE_LAB, ROLE_NURSE, ROLE_RECEPTIONIST, ROLE_MRO]);
+$isDoctor = has_role(ROLE_DOCTOR);
 
-require_roles(['ADMIN', 'MRO'], false);
-
-function hpm_merge_pdo(): ?PDO
+function hpm_db_pdo(): ?PDO
 {
-    if (isset($GLOBALS['pdo']) && $GLOBALS['pdo'] instanceof PDO) {
-        return $GLOBALS['pdo'];
+    global $pdo;
+    if (isset($pdo) && $pdo instanceof PDO) {
+        return $pdo;
     }
     if (function_exists('db')) {
         $conn = db();
@@ -18,373 +20,443 @@ function hpm_merge_pdo(): ?PDO
     return null;
 }
 
-function hpm_table_exists(PDO $pdo, string $table): bool
+function hpm_norm_phone(?string $phone): string
 {
-    $stmt = $pdo->prepare(
-        'SELECT COUNT(*) FROM information_schema.tables
-         WHERE table_schema = DATABASE() AND table_name = :t'
-    );
-    $stmt->execute([':t' => $table]);
-    return (int) $stmt->fetchColumn() > 0;
+    return preg_replace('/\D+/', '', (string) $phone);
 }
 
-function hpm_column_exists(PDO $pdo, string $table, string $column): bool
+function hpm_has_mrn_column(?PDO $conn): bool
 {
-    $stmt = $pdo->prepare(
-        'SELECT COUNT(*) FROM information_schema.columns
-         WHERE table_schema = DATABASE() AND table_name = :t AND column_name = :c'
-    );
-    $stmt->execute([':t' => $table, ':c' => $column]);
-    return (int) $stmt->fetchColumn() > 0;
-}
-
-function hpm_find_column(PDO $pdo, string $table, array $candidates): ?string
-{
-    foreach ($candidates as $cand) {
-        if (hpm_column_exists($pdo, $table, $cand)) {
-            return $cand;
-        }
+    if (!$conn) {
+        return false;
     }
-    return null;
-}
-
-$pdo = hpm_merge_pdo();
-if (!$pdo instanceof PDO) {
-    http_response_code(500);
-    exit('Database connection not available.');
-}
-
-$hasPatients = hpm_table_exists($pdo, 'patients');
-$hasRecordStatus = $hasPatients && hpm_column_exists($pdo, 'patients', 'record_status');
-$hasMergedInto = $hasPatients && hpm_column_exists($pdo, 'patients', 'merged_into_patient_id');
-$hasDob = $hasPatients && hpm_column_exists($pdo, 'patients', 'dob');
-$hasPatientMerges = hpm_table_exists($pdo, 'patient_merges');
-
-// Handle merge submission
-if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'merge_patients' && $hasPatients) {
-    if (function_exists('verify_csrf_or_die')) {
-        verify_csrf_or_die();
+    try {
+        $stmt = $conn->query("SHOW COLUMNS FROM patients LIKE 'mrn'");
+        return (bool) $stmt->fetch();
+    } catch (Throwable $e) {
+        return false;
     }
+}
 
-    $sourceId = (int) ($_POST['source_patient_id'] ?? 0);
-    $targetId = (int) ($_POST['target_patient_id'] ?? 0);
-    $reason = trim((string) ($_POST['reason'] ?? 'Duplicate patient record merge'));
+function hpm_find_duplicates(?PDO $conn, array $input, bool $hasMrn): array
+{
+    if (!$conn) {
+        return [];
+    }
+    $phone = hpm_norm_phone($input['phone'] ?? '');
+    $fn = trim((string) ($input['first_name'] ?? ''));
+    $ln = trim((string) ($input['last_name'] ?? ''));
+    $dob = trim((string) ($input['birthdate'] ?? ''));
 
-    if ($sourceId <= 0 || $targetId <= 0 || $sourceId === $targetId) {
-        if (function_exists('flash_add')) {
-            flash_add('error', 'Please select two different valid patients (Source and Target).');
-        }
-        header('Location: ./merge-patients.php');
+    $mrnSelect = $hasMrn ? 'mrn' : 'NULL AS mrn';
+    $sql = "SELECT id, {$mrnSelect}, first_name, last_name, birthdate, phone
+          FROM patients
+          WHERE (:phone <> '' AND REPLACE(REPLACE(REPLACE(REPLACE(COALESCE(phone, ''), ' ', ''), '-', ''), '+', ''), '(', '') LIKE :phone_like)
+             OR (:fn <> '' AND :ln <> '' AND :dob <> '' AND LOWER(first_name) = LOWER(:fn) AND LOWER(last_name) = LOWER(:ln) AND birthdate = :dob)
+          LIMIT 5";
+    $stmt = $conn->prepare($sql);
+    $stmt->execute([
+        ':phone' => $phone,
+        ':phone_like' => '%' . $phone . '%',
+        ':fn' => $fn,
+        ':ln' => $ln,
+        ':dob' => $dob,
+    ]);
+    return $stmt->fetchAll(PDO::FETCH_ASSOC);
+}
+
+function hpm_next_mrn(?PDO $conn, bool $hasMrn): string
+{
+    $prefix = 'HPM-' . date('Y') . '-';
+    if (!$conn || !$hasMrn) {
+        return $prefix . str_pad((string) random_int(1, 999999), 6, '0', STR_PAD_LEFT);
+    }
+    $stmt = $conn->prepare('SELECT mrn FROM patients WHERE mrn LIKE :p ORDER BY id DESC LIMIT 1');
+    $stmt->execute([':p' => $prefix . '%']);
+    $last = $stmt->fetchColumn();
+    $num = ($last && preg_match('/(\d+)$/', (string) $last, $m)) ? ((int) $m[1] + 1) : 1;
+    return $prefix . str_pad((string) $num, 6, '0', STR_PAD_LEFT);
+}
+
+$conn = hpm_db_pdo();
+$hasMrn = hpm_has_mrn_column($conn);
+$duplicates = [];
+$draftInput = null;
+
+// Create patient
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'create') {
+    if ($isDoctor) {
+        http_response_code(403);
+        echo 'Forbidden';
         exit;
     }
 
-    try {
-        $pdo->beginTransaction();
+    verify_csrf_or_die();
 
-        $pStmt = $pdo->prepare('SELECT * FROM patients WHERE id IN (:s, :t) FOR UPDATE');
-        $pStmt->execute([':s' => $sourceId, ':t' => $targetId]);
-        $found = [];
-        while ($r = $pStmt->fetch(PDO::FETCH_ASSOC)) {
-            $found[(int) $r['id']] = $r;
-        }
+    $confirmed = ($_POST['confirm_duplicate'] ?? '') === '1';
+    $duplicates = hpm_find_duplicates($conn, $_POST, $hasMrn);
 
-        if (!isset($found[$sourceId]) || !isset($found[$targetId])) {
-            throw new RuntimeException('One or both selected patients were not found.');
+    if ($duplicates && !$confirmed) {
+        $draftInput = $_POST;
+        flash_add('warning', 'Possible duplicate patient found. Confirm to save anyway.');
+    } else {
+        if (empty($_POST['mrn'])) {
+            $_POST['mrn'] = hpm_next_mrn($conn, $hasMrn);
         }
+        $newId = patients_create($_POST);
+        if ($conn && function_exists('audit_log')) {
+            audit_log($conn, 'PATIENT_CREATE', 'patients', (string) $newId, null, ['mrn' => $_POST['mrn']]);
+        }
+        flash_add('success', 'Patient added.');
+        redirect('./manage-patients.php');
+        exit;
+    }
+}
 
-        $sourceRow = $found[$sourceId];
-        if ($hasRecordStatus && strtolower((string) ($sourceRow['record_status'] ?? '')) === 'merged') {
-            throw new RuntimeException('Source patient is already merged.');
-        }
-
-        $fkTables = [
-            'appointments' => 'patient_id',
-            'treatments' => 'patient_id',
-            'prescriptions' => 'patient_id',
-            'admissions' => 'patient_id',
-            'lab_orders' => 'patient_id',
-            'vital_signs' => 'patient_id',
-        ];
-
-        $movedCounts = [];
-        foreach ($fkTables as $tbl => $col) {
-            if (hpm_table_exists($pdo, $tbl) && hpm_column_exists($pdo, $tbl, $col)) {
-                $upd = $pdo->prepare("UPDATE `{$tbl}` SET `{$col}` = :target WHERE `{$col}` = :source");
-                $upd->execute([':target' => $targetId, ':source' => $sourceId]);
-                $movedCounts[$tbl] = $upd->rowCount();
-            }
-        }
-
-        $sets = [];
-        $params = [':sid' => $sourceId];
-        if ($hasRecordStatus) {
-            $sets[] = "record_status = 'merged'";
-        }
-        if ($hasMergedInto) {
-            $sets[] = 'merged_into_patient_id = :tid';
-            $params[':tid'] = $targetId;
-        }
-        if ($sets) {
-            $sqlSrc = 'UPDATE patients SET ' . implode(', ', $sets) . ' WHERE id = :sid';
-            $pdo->prepare($sqlSrc)->execute($params);
-        }
-
-        if ($hasPatientMerges) {
-            $cols = ['source_patient_id', 'target_patient_id', 'reason', 'merged_by'];
-            $vals = [':src', ':tgt', ':rsn', ':uid'];
-            $mParams = [
-                ':src' => $sourceId,
-                ':tgt' => $targetId,
-                ':rsn' => $reason,
-                ':uid' => function_exists('current_user_id') ? current_user_id() : null,
-            ];
-
-            if (hpm_column_exists($pdo, 'patient_merges', 'moved_summary_json')) {
-                $cols[] = 'moved_summary_json';
-                $vals[] = ':summary';
-                $mParams[':summary'] = json_encode($movedCounts, JSON_UNESCAPED_UNICODE);
-            }
-
-            $ins = $pdo->prepare(
-                'INSERT INTO patient_merges (' . implode(', ', $cols) . ') VALUES (' . implode(', ', $vals) . ')'
-            );
-            $ins->execute($mParams);
-        }
-
-        if (function_exists('audit_log')) {
-            audit_log(
-                $pdo,
-                'PATIENT_MERGE',
-                'patients',
-                (string) $sourceId,
-                ['source_patient_id' => $sourceId, 'target_patient_id' => $targetId],
-                ['merged_into' => $targetId, 'moved_counts' => $movedCounts, 'reason' => $reason]
-            );
-        }
-
-        $pdo->commit();
-
-        if (function_exists('flash_add')) {
-            flash_add('success', "Patient #{$sourceId} merged into #{$targetId}.");
-        }
-    } catch (Throwable $e) {
-        if ($pdo->inTransaction()) {
-            $pdo->rollBack();
-        }
-        if (function_exists('flash_add')) {
-            flash_add('error', 'Merge failed: ' . $e->getMessage());
-        }
+// Update patient
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'update') {
+    if ($isDoctor) {
+        http_response_code(403);
+        echo 'Forbidden';
+        exit;
     }
 
-    header('Location: ./merge-patients.php');
+    verify_csrf_or_die();
+
+    $id = (int) ($_POST['id'] ?? 0);
+
+    if ($id > 0) {
+        $existing = patients_get($id);
+        if (!empty($existing['mrn'])) {
+            $_POST['mrn'] = $existing['mrn'];
+        } else {
+            unset($_POST['mrn']);
+        }
+        patients_update($id, $_POST);
+        if ($conn && function_exists('audit_log')) {
+            audit_log($conn, 'PATIENT_UPDATE', 'patients', (string) $id, $existing, $_POST);
+        }
+        flash_add('success', 'Patient updated.');
+    }
+
+    redirect('./manage-patients.php');
     exit;
 }
 
-// Fetch patients list (schema-safe)
-$patients = [];
-if ($hasPatients) {
-    $selectCols = ['id'];
-    foreach (['first_name', 'last_name', 'phone'] as $col) {
-        if (hpm_column_exists($pdo, 'patients', $col)) {
-            $selectCols[] = $col;
+// Delete patient (POST + CSRF)
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'delete') {
+    if ($isDoctor) {
+        http_response_code(403);
+        echo 'Forbidden';
+        exit;
+    }
+
+    verify_csrf_or_die();
+
+    $id = (int) ($_POST['id'] ?? 0);
+
+    if ($id > 0) {
+        $existing = patients_get($id);
+        patients_delete($id);
+        if ($conn && function_exists('audit_log')) {
+            audit_log($conn, 'PATIENT_DELETE', 'patients', (string) $id, $existing, null);
         }
-    }
-    if ($hasDob) {
-        $selectCols[] = 'dob';
-    }
-    if ($hasRecordStatus) {
-        $selectCols[] = 'record_status';
-    }
-    if ($hasMergedInto) {
-        $selectCols[] = 'merged_into_patient_id';
+        flash_add('success', 'Patient deleted.');
     }
 
-    $patients = $pdo->query(
-        'SELECT ' . implode(', ', $selectCols) . ' FROM patients ORDER BY id DESC LIMIT 500'
-    )->fetchAll(PDO::FETCH_ASSOC) ?: [];
+    redirect('./manage-patients.php');
+    exit;
 }
 
-// Preview counts for selected pair
-$previewSource = (int) ($_GET['source_id'] ?? 0);
-$previewTarget = (int) ($_GET['target_id'] ?? 0);
-$previewCounts = [];
-if ($previewSource > 0) {
-    foreach (['appointments', 'treatments', 'prescriptions', 'admissions', 'lab_orders', 'vital_signs'] as $tbl) {
-        if (hpm_table_exists($pdo, $tbl) && hpm_column_exists($pdo, $tbl, 'patient_id')) {
-            $cStmt = $pdo->prepare("SELECT COUNT(*) FROM `{$tbl}` WHERE patient_id = :id");
-            $cStmt->execute([':id' => $previewSource]);
-            $previewCounts[$tbl] = (int) $cStmt->fetchColumn();
-        }
-    }
-}
+$editId = isset($_GET['edit']) ? (int) $_GET['edit'] : 0;
+$editRow = $editId ? patients_get($editId) : null;
+$formRow = $editRow ?: $draftInput;
+$isEditing = (bool) $editRow;
 
-// Recent merges (schema-safe ordering)
-$recentMerges = [];
-$mergePkCol = null;
-if ($hasPatientMerges) {
-    $mergePkCol = hpm_find_column($pdo, 'patient_merges', ['id', 'merge_id', 'patient_merge_id']);
-    $mergeOrderCol = $mergePkCol ?? hpm_find_column($pdo, 'patient_merges', ['created_at', 'merged_at']);
-    $orderSql = $mergeOrderCol !== null ? "ORDER BY pm.`{$mergeOrderCol}` DESC" : '';
-
-    $recentMerges = $pdo->query(
-        "SELECT pm.*, u.username AS merged_by_name
-         FROM patient_merges pm
-         LEFT JOIN users u ON u.id = pm.merged_by
-         {$orderSql} LIMIT 25"
-    )->fetchAll(PDO::FETCH_ASSOC) ?: [];
-}
+$p = get_pagination_params(10);
+$data = patients_list($p['q'], $p['limit'], $p['offset']);
+$rows = $data['rows'];
+$pages = (int) ceil(max(1, (int) $data['total']) / $p['per']);
 ?>
 <!doctype html>
-<html lang="en">
+<html>
 
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Merge Patients</title>
+    <title>Manage Patients</title>
     <script src="https://cdn.tailwindcss.com"></script>
 </head>
 
 <body class="bg-gray-50">
     <?php include __DIR__ . '/sidebar.php'; ?>
+
     <main class="md:ml-64 max-w-6xl mx-auto p-6">
-        <div class="mb-6 flex items-center justify-between">
+        <div class="mb-6">
             <a class="text-blue-600 hover:underline" href="index.php">&larr; Back</a>
-            <a class="text-sm text-slate-600 hover:underline" href="audit-logs.php?table_name=patients">View Patient
-                Audit Logs</a>
         </div>
 
-        <h2 class="text-xl font-semibold text-slate-800 mb-4">Merge Duplicate Patients</h2>
+        <div class="flex items-center justify-between mb-4">
+            <h2 class="text-xl font-semibold text-slate-800">
+                <?= $isDoctor ? 'Patients' : ($isEditing ? 'Edit Patient' : 'Patients') ?>
+            </h2>
 
-        <?php if (function_exists('render_flash')) {
-            render_flash();
-        } ?>
+            <?php if (!$isDoctor && !$isEditing): ?>
+                <a href="#patient-form"
+                    class="inline-flex items-center rounded bg-blue-600 px-3 py-2 text-white hover:bg-blue-700">
+                    New Patient
+                </a>
+            <?php endif; ?>
+        </div>
 
-        <?php if (!$hasRecordStatus || !$hasMergedInto || !$hasPatientMerges): ?>
-            <div class="mb-4 p-3 rounded border border-amber-300 bg-amber-50 text-amber-900 text-sm">
-                Schema check:
-                <?php if (!$hasRecordStatus): ?> <code>patients.record_status</code> missing;
-                <?php endif; ?>
-                <?php if (!$hasMergedInto): ?> <code>patients.merged_into_patient_id</code> missing;
-                <?php endif; ?>
-                <?php if (!$hasPatientMerges): ?> <code>patient_merges</code> table missing;
-                <?php endif; ?>
-                Foreign-key transfers still run safely inside a transaction.
+        <?php render_flash(); ?>
+
+        <?php if ($duplicates): ?>
+            <div class="mb-4 rounded border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900">
+                <div class="font-semibold mb-1">Possible duplicate patient records</div>
+                <ul class="list-disc ml-5 space-y-1">
+                    <?php foreach ($duplicates as $d): ?>
+                        <li>
+                            <?= htmlspecialchars(
+                                ($d['mrn'] ?? 'No MRN') . ' — ' .
+                                ($d['first_name'] ?? '') . ' ' . ($d['last_name'] ?? '') .
+                                (!empty($d['birthdate']) ? ' (DOB: ' . $d['birthdate'] . ')' : '') .
+                                (!empty($d['phone']) ? ' (Phone: ' . $d['phone'] . ')' : '')
+                            ) ?>
+                        </li>
+                    <?php endforeach; ?>
+                </ul>
             </div>
         <?php endif; ?>
 
-        <form method="post" class="bg-white border rounded p-5 space-y-4 mb-6"
-            onsubmit="return confirm('Are you sure you want to merge the Source patient into the Target patient? This transfers records.');">
-            <input type="hidden" name="action" value="merge_patients">
-            <?php if (function_exists('csrf_token')): ?>
-                <input type="hidden" name="csrf_token" value="<?= htmlspecialchars((string) csrf_token()) ?>">
-            <?php endif; ?>
+        <form method="get" class="mb-4 flex gap-2">
+            <input class="border rounded px-3 py-2 w-full max-w-sm" name="q"
+                placeholder="Search patients by name, MRN, phone, email..." value="<?= htmlspecialchars($p['q']) ?>" />
 
-            <div class="grid sm:grid-cols-2 gap-4">
-                <label class="block text-sm">
-                    <span class="font-medium text-slate-700">Source Patient (Duplicate — will be marked merged)</span>
-                    <select name="source_patient_id" required class="mt-1 w-full border rounded px-3 py-2">
-                        <option value="">-- Select Source --</option>
-                        <?php foreach ($patients as $p): ?>
-                            <?php $isMerged = $hasRecordStatus && strtolower((string) ($p['record_status'] ?? '')) === 'merged'; ?>
-                            <option value="<?= (int) $p['id'] ?>" <?= $previewSource === (int) $p['id'] ? 'selected' : '' ?>
-                                <?= $isMerged ? 'disabled' : '' ?>>
-                                #<?= (int) $p['id'] ?> —
-                                <?= htmlspecialchars(trim((string) ($p['first_name'] ?? '') . ' ' . (string) ($p['last_name'] ?? ''))) ?>
-                                <?= !empty($p['phone']) ? ' (' . htmlspecialchars((string) $p['phone']) . ')' : '' ?>
-                                <?= $isMerged ? ' [MERGED]' : '' ?>
-                            </option>
-                        <?php endforeach; ?>
-                    </select>
-                </label>
-
-                <label class="block text-sm">
-                    <span class="font-medium text-slate-700">Target Patient (Master — keeps records)</span>
-                    <select name="target_patient_id" required class="mt-1 w-full border rounded px-3 py-2">
-                        <option value="">-- Select Target --</option>
-                        <?php foreach ($patients as $p): ?>
-                            <?php $isMerged = $hasRecordStatus && strtolower((string) ($p['record_status'] ?? '')) === 'merged'; ?>
-                            <option value="<?= (int) $p['id'] ?>" <?= $previewTarget === (int) $p['id'] ? 'selected' : '' ?>
-                                <?= $isMerged ? 'disabled' : '' ?>>
-                                #<?= (int) $p['id'] ?> —
-                                <?= htmlspecialchars(trim((string) ($p['first_name'] ?? '') . ' ' . (string) ($p['last_name'] ?? ''))) ?>
-                                <?= !empty($p['phone']) ? ' (' . htmlspecialchars((string) $p['phone']) . ')' : '' ?>
-                                <?= $isMerged ? ' [MERGED]' : '' ?>
-                            </option>
-                        <?php endforeach; ?>
-                    </select>
-                </label>
-            </div>
-
-            <label class="block text-sm">
-                <span class="font-medium text-slate-700">Reason / Notes</span>
-                <input type="text" name="reason" required placeholder="e.g. Same full name, DOB, and phone number"
-                    class="mt-1 w-full border rounded px-3 py-2">
-            </label>
-
-            <div class="flex items-center gap-3">
-                <button type="submit" class="rounded bg-red-600 text-white px-4 py-2 text-sm hover:bg-red-700">
-                    Merge Patients
-                </button>
-            </div>
+            <button type="submit"
+                class="inline-flex items-center rounded bg-blue-600 text-white px-3 py-2 hover:bg-blue-700">
+                Search
+            </button>
         </form>
 
-        <?php if ($previewSource > 0 && $previewCounts): ?>
-            <div class="bg-white border rounded p-4 mb-6">
-                <h3 class="text-sm font-semibold text-slate-700 mb-2">Records on Source Patient #<?= (int) $previewSource ?>
-                </h3>
-                <div class="flex flex-wrap gap-3 text-xs">
-                    <?php foreach ($previewCounts as $tbl => $cnt): ?>
-                        <span class="px-2.5 py-1 rounded border bg-slate-50 font-mono">
-                            <?= htmlspecialchars($tbl) ?>: <?= (int) $cnt ?>
-                        </span>
-                    <?php endforeach; ?>
+        <?php if (!$isDoctor): ?>
+            <form id="patient-form" method="post" class="bg-white border rounded p-4 space-y-4">
+
+                <input type="hidden" name="action" value="<?= $isEditing ? 'update' : 'create' ?>" />
+
+                <?php if ($isEditing): ?>
+                    <input type="hidden" name="id" value="<?= (int) $editRow['id'] ?>" />
+                <?php endif; ?>
+
+                <div class="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
+
+                    <label class="block text-sm">
+                        MRN
+                        <input class="w-full border rounded px-3 py-2 bg-slate-100 font-mono text-xs" name="mrn" readonly
+                            value="<?= htmlspecialchars($formRow['mrn'] ?? 'Auto-generated') ?>" />
+                    </label>
+
+                    <label class="block text-sm">
+                        First Name
+                        <input class="w-full border rounded px-3 py-2" name="first_name"
+                            value="<?= htmlspecialchars($formRow['first_name'] ?? '') ?>" required />
+                    </label>
+
+                    <label class="block text-sm">
+                        Last Name
+                        <input class="w-full border rounded px-3 py-2" name="last_name"
+                            value="<?= htmlspecialchars($formRow['last_name'] ?? '') ?>" required />
+                    </label>
+
+                    <label class="block text-sm">
+                        Gender
+                        <select class="w-full border rounded px-3 py-2" name="gender">
+                            <option value="">--</option>
+                            <?php foreach (['male', 'female', 'other'] as $g): ?>
+                                <option value="<?= $g ?>" <?= ($formRow['gender'] ?? '') === $g ? 'selected' : '' ?>>
+                                    <?= ucfirst($g) ?>
+                                </option>
+                            <?php endforeach; ?>
+                        </select>
+                    </label>
+
+                    <label class="block text-sm">
+                        Birthdate
+                        <input class="w-full border rounded px-3 py-2" name="birthdate" type="date"
+                            value="<?= htmlspecialchars($formRow['birthdate'] ?? '') ?>" />
+                    </label>
+
+                    <label class="block text-sm">
+                        Phone
+                        <input class="w-full border rounded px-3 py-2" name="phone"
+                            value="<?= htmlspecialchars($formRow['phone'] ?? '') ?>" />
+                    </label>
+
+                    <label class="block text-sm">
+                        Email
+                        <input class="w-full border rounded px-3 py-2" name="email" type="email"
+                            value="<?= htmlspecialchars($formRow['email'] ?? '') ?>" />
+                    </label>
+
                 </div>
-            </div>
+
+                <label class="block text-sm">
+                    Address
+                    <textarea class="w-full border rounded px-3 py-2"
+                        name="address"><?= htmlspecialchars($formRow['address'] ?? '') ?></textarea>
+                </label>
+
+                <?php if ($duplicates): ?>
+                    <label class="inline-flex items-center gap-2 text-sm text-amber-900">
+                        <input type="checkbox" name="confirm_duplicate" value="1" required>
+                        Confirm saving despite possible duplicate MRN/record.
+                    </label>
+                <?php endif; ?>
+
+                <input type="hidden" name="csrf_token" value="<?= htmlspecialchars(csrf_token()) ?>">
+
+                <div class="flex items-center gap-2">
+                    <button class="rounded bg-blue-600 text-white px-3 py-2">
+                        <?= $isEditing ? 'Update' : 'Add' ?>
+                    </button>
+
+                    <?php if ($isEditing || $draftInput): ?>
+                        <a class="text-slate-600 hover:underline" href="./manage-patients.php">Cancel</a>
+                    <?php endif; ?>
+                </div>
+
+            </form>
         <?php endif; ?>
 
-        <?php if ($hasPatientMerges): ?>
-            <h3 class="text-lg font-semibold text-slate-800 mb-3">Recent Merges</h3>
-            <div class="overflow-x-auto rounded border bg-white">
-                <table class="min-w-full text-sm">
-                    <thead class="bg-slate-50 text-slate-700">
-                        <tr>
-                            <th class="text-left px-3 py-2">ID</th>
-                            <th class="text-left px-3 py-2">Source</th>
-                            <th class="text-left px-3 py-2">Target</th>
-                            <th class="text-left px-3 py-2">Reason</th>
-                            <th class="text-left px-3 py-2">By</th>
-                            <th class="text-left px-3 py-2">Date</th>
-                        </tr>
-                    </thead>
-                    <tbody class="divide-y">
-                        <?php foreach ($recentMerges as $idx => $m): ?>
-                            <?php
-                            $mergeId = $mergePkCol !== null
-                                ? (int) ($m[$mergePkCol] ?? 0)
-                                : (int) ($m['id'] ?? $m['merge_id'] ?? $m['patient_merge_id'] ?? ($idx + 1));
-                            ?>
-                            <tr>
-                                <td class="px-3 py-2 font-mono text-xs">#<?= $mergeId ?></td>
-                                <td class="px-3 py-2 font-mono text-xs">#<?= (int) ($m['source_patient_id'] ?? 0) ?></td>
-                                <td class="px-3 py-2 font-mono text-xs">#<?= (int) ($m['target_patient_id'] ?? 0) ?></td>
-                                <td class="px-3 py-2 text-xs"><?= htmlspecialchars((string) ($m['reason'] ?? '')) ?></td>
-                                <td class="px-3 py-2 text-xs">
-                                    <?= htmlspecialchars((string) ($m['merged_by_name'] ?? ('#' . ($m['merged_by'] ?? '')))) ?>
-                                </td>
-                                <td class="px-3 py-2 text-xs text-slate-500">
-                                    <?= htmlspecialchars((string) ($m['created_at'] ?? $m['merged_at'] ?? '')) ?>
-                                </td>
-                            </tr>
-                        <?php endforeach; ?>
-                        <?php if (!$recentMerges): ?>
-                            <tr>
-                                <td class="px-4 py-3 text-slate-500" colspan="6">No merges recorded yet.</td>
-                            </tr>
+        <h2 class="text-lg font-semibold text-slate-800 mt-8">
+            Recent Patients
+        </h2>
+
+        <div class="overflow-x-auto rounded border bg-white mt-4">
+            <table class="min-w-full text-sm">
+
+                <thead class="bg-slate-50 text-slate-700">
+                    <tr>
+                        <th class="text-left px-4 py-2">ID</th>
+                        <th class="text-left px-4 py-2">MRN</th>
+                        <th class="text-left px-4 py-2">Name</th>
+                        <th class="text-left px-4 py-2">Gender</th>
+                        <th class="text-left px-4 py-2">Phone</th>
+                        <th class="text-left px-4 py-2">Email</th>
+
+                        <?php if (!$isDoctor): ?>
+                            <th class="px-4 py-2 text-right">Actions</th>
                         <?php endif; ?>
-                    </tbody>
-                </table>
-            </div>
+                    </tr>
+                </thead>
+
+                <tbody class="divide-y">
+
+                    <?php foreach ($rows as $r): ?>
+                        <tr>
+
+                            <td class="px-4 py-2">
+                                <?= (int) $r['id'] ?>
+                            </td>
+
+                            <td class="px-4 py-2 font-mono text-xs">
+                                <?= htmlspecialchars($r['mrn'] ?? '-') ?>
+                            </td>
+
+                            <td class="px-4 py-2">
+                                <?= htmlspecialchars($r['first_name'] . ' ' . $r['last_name']) ?>
+                            </td>
+
+                            <td class="px-4 py-2">
+                                <?php
+                                $g = strtolower($r['gender'] ?? '');
+                                $gbg = $g === 'male'
+                                    ? 'bg-blue-50 text-blue-700 border-blue-200'
+                                    : ($g === 'female'
+                                        ? 'bg-pink-50 text-pink-700 border-pink-200'
+                                        : 'bg-slate-50 text-slate-700 border-slate-200');
+                                ?>
+
+                                <span class="inline-flex items-center px-2 py-0.5 rounded border text-xs <?= $gbg ?>">
+                                    <?= $g ? ucfirst($g) : '-' ?>
+                                </span>
+                            </td>
+
+                            <td class="px-4 py-2">
+                                <?= htmlspecialchars($r['phone'] ?? '') ?>
+                            </td>
+
+                            <td class="px-4 py-2">
+                                <?= htmlspecialchars($r['email'] ?? '') ?>
+                            </td>
+
+                            <?php if (!$isDoctor): ?>
+                                <td class="px-4 py-2 text-right space-x-2 whitespace-nowrap">
+
+                                    <a class="inline-flex items-center px-3 py-1.5 rounded border border-blue-600 text-blue-700 hover:bg-blue-50"
+                                        href="?edit=<?= (int) $r['id'] ?>">
+                                        Edit
+                                    </a>
+
+                                    <form method="post" action="./manage-patients.php" class="inline"
+                                        onsubmit="return confirm('Delete this patient?')">
+
+                                        <input type="hidden" name="csrf_token" value="<?= htmlspecialchars(csrf_token()) ?>">
+
+                                        <input type="hidden" name="action" value="delete">
+
+                                        <input type="hidden" name="id" value="<?= (int) $r['id'] ?>">
+
+                                        <button type="submit"
+                                            class="inline-flex items-center px-3 py-1.5 rounded border border-red-600 text-red-600 hover:bg-red-50">
+                                            Delete
+                                        </button>
+
+                                    </form>
+
+                                    <a class="inline-flex items-center px-3 py-1.5 rounded border border-emerald-600 text-emerald-700 hover:bg-emerald-50"
+                                        href="manage-rooms.php?patient_id=<?= (int) $r['id'] ?>">
+                                        Admit
+                                    </a>
+
+                                    <a class="inline-flex items-center px-2.5 py-1.5 rounded border border-slate-200 text-slate-700 hover:bg-slate-50"
+                                        href="patient-card.php?id=<?= (int) $r['id'] ?>">
+                                        ID Card
+                                    </a>
+
+                                </td>
+                            <?php endif; ?>
+
+                        </tr>
+                    <?php endforeach; ?>
+
+                    <?php if (!$rows): ?>
+                        <tr>
+                            <td class="px-4 py-3" colspan="<?= $isDoctor ? 6 : 7 ?>">No rows</td>
+                        </tr>
+                    <?php endif; ?>
+
+                </tbody>
+            </table>
+        </div>
+
+        <?php if ($pages > 1): ?>
+            <nav aria-label="pagination" class="mt-4">
+                <ul class="flex gap-2">
+
+                    <?php for ($i = 1; $i <= $pages; $i++): ?>
+                        <li>
+                            <a class="px-3 py-1 rounded border <?= $i === $p['page'] ? 'bg-blue-600 text-white border-blue-600' : 'hover:bg-slate-100' ?>"
+                                href="?page=<?= $i ?>&per=<?= $p['per'] ?>&q=<?= urlencode($p['q']) ?>">
+                                <?= $i ?>
+                            </a>
+                        </li>
+                    <?php endfor; ?>
+
+                </ul>
+            </nav>
         <?php endif; ?>
+
     </main>
 </body>
 

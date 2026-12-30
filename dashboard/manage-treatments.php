@@ -3,7 +3,7 @@ require_once __DIR__ . '/../config/rbac.php';
 require_once __DIR__ . '/../database.php';
 require_once __DIR__ . '/../services/treatment_versioning.php';
 
-require_any_role([ROLE_ADMIN, ROLE_STAFF, ROLE_DOCTOR]);
+require_any_role([ROLE_ADMIN, ROLE_RECEPTIONIST, ROLE_DOCTOR]);
 
 $pdo = hpm_versioning_pdo();
 
@@ -90,12 +90,17 @@ if (
         exit('Forbidden');
     }
 
+    $reason = trim((string) ($_POST['change_reason'] ?? ''));
+    if ($reason === '') {
+        flash_add('error', 'Change reason is required when updating a treatment.');
+        redirect('./manage-treatments.php?edit=' . $id);
+        exit;
+    }
+
     $payload = $_POST;
     if ($isDoctor) {
         $payload['doctor_id'] = $doctorId;
     }
-
-    $reason = trim((string) ($_POST['change_reason'] ?? ''));
 
     if ($pdo instanceof PDO) {
         // Ensure baseline v1 exists if this record predates versioning
@@ -108,19 +113,17 @@ if (
 
     if ($pdo instanceof PDO) {
         $newRow = treatments_get($id) ?: array_merge($oldRow, $payload);
-        hpm_treatment_snapshot_version(
-            $pdo,
-            $id,
-            $newRow,
-            $userId,
-            $reason !== '' ? $reason : 'Updated treatment'
-        );
+        hpm_treatment_snapshot_version($pdo, $id, $newRow, $userId, $reason);
+
+        if (function_exists('hpm_record_treatment_amendment')) {
+            hpm_record_treatment_amendment($pdo, $id, $oldRow, $newRow, $reason, $userId);
+        }
         if (function_exists('audit_log')) {
             audit_log($pdo, 'TREATMENT_UPDATE', 'treatments', (string) $id, $oldRow, $newRow);
         }
     }
 
-    flash_add('success', 'Treatment updated and version history saved.');
+    flash_add('success', 'Treatment updated, version history and amendment saved.');
     redirect('./manage-treatments.php?history=' . $id);
     exit;
 }
@@ -150,6 +153,10 @@ if (
     }
 
     treatments_delete($id);
+
+    if ($pdo instanceof PDO && function_exists('audit_log')) {
+        audit_log($pdo, 'TREATMENT_DELETE', 'treatments', (string) $id, $row, null);
+    }
 
     flash_add('success', 'Treatment deleted.');
     redirect('./manage-treatments.php');
@@ -345,8 +352,8 @@ if ($doctorUnlinked) {
 
                 <?php if ($editRow): ?>
                     <label class="block text-sm sm:col-span-2">
-                        Change Reason (for Version History)
-                        <input class="w-full border rounded px-3 py-2" type="text" name="change_reason"
+                        Change Reason (Required for Version History)
+                        <input class="w-full border rounded px-3 py-2" type="text" name="change_reason" required
                             placeholder="e.g. Updated diagnosis after lab result" />
                     </label>
                 <?php endif; ?>
@@ -360,13 +367,17 @@ if ($doctorUnlinked) {
 
             <input type="hidden" name="csrf_token" value="<?= htmlspecialchars(csrf_token()) ?>">
 
-            <div class="flex items-center gap-2">
+            <div class="flex flex-wrap items-center gap-2">
                 <button type="submit" class="rounded bg-blue-600 text-white px-3 py-2">
                     <?= $editRow ? 'Update & Save Version' : 'Add' ?>
                 </button>
 
                 <?php if ($editRow): ?>
                     <a class="text-slate-600 hover:underline" href="./manage-treatments.php">Cancel</a>
+                    <a class="inline-flex items-center px-3 py-2 rounded border border-amber-500 text-amber-800 hover:bg-amber-50"
+                        href="treatment-history.php?id=<?= (int) $editRow['id'] ?>">
+                        Amendments Timeline
+                    </a>
                     <a class="inline-flex items-center px-3 py-2 rounded border border-emerald-600 text-emerald-700 hover:bg-emerald-50"
                         href="manage-prescriptions.php?treatment_id=<?= (int) $editRow['id'] ?>">
                         Add Prescription
@@ -382,7 +393,11 @@ if ($doctorUnlinked) {
                     <h3 class="font-semibold text-slate-800">
                         Treatment Version History (#<?= (int) $activeHistoryId ?>)
                     </h3>
-                    <a class="text-sm text-slate-600 hover:underline" href="./manage-treatments.php">Close History</a>
+                    <div class="flex items-center gap-4">
+                        <a class="text-sm text-blue-600 hover:underline"
+                            href="treatment-history.php?id=<?= (int) $activeHistoryId ?>">Full Amendment Timeline</a>
+                        <a class="text-sm text-slate-600 hover:underline" href="./manage-treatments.php">Close History</a>
+                    </div>
                 </div>
 
                 <?php if ($versions): ?>
@@ -451,10 +466,11 @@ if ($doctorUnlinked) {
                                 ?>
                                 <a class="inline-flex items-center px-3 py-1.5 rounded border border-slate-300 text-slate-700 hover:bg-slate-50"
                                     href="?history=<?= (int) $r['id'] ?>">History</a>
-                                <a class="inline-flex items-center px-3 py-1.5 rounded border border-blue-600 text-blue-700 hover:bg-blue-50"
-                                    href="?edit=<?= (int) $r['id'] ?>">Edit</a>
-
+                                <a class="inline-flex items-center px-3 py-1.5 rounded border border-amber-400 text-amber-800 hover:bg-amber-50"
+                                    href="treatment-history.php?id=<?= (int) $r['id'] ?>">Amendments</a>
                                 <?php if (!$isDoctor || $own): ?>
+                                    <a class="inline-flex items-center px-3 py-1.5 rounded border border-blue-600 text-blue-700 hover:bg-blue-50"
+                                        href="?edit=<?= (int) $r['id'] ?>">Edit</a>
                                     <a class="inline-flex items-center px-3 py-1.5 rounded border border-emerald-600 text-emerald-700 hover:bg-emerald-50"
                                         href="manage-prescriptions.php?treatment_id=<?= (int) $r['id'] ?>">
                                         Add Prescription

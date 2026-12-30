@@ -1076,6 +1076,10 @@ function users_update(int $id, array $data): void
 		$fields['role'],
 		$fields['linked_doctor_id'],
 	];
+	if (array_key_exists('is_active', $data) && db_has_column('users', 'is_active')) {
+		$sql .= ', is_active = ?';
+		$params[] = ((int) $data['is_active'] === 1) ? 1 : 0;
+	}
 	if (!empty($data['password'])) {
 		$sql .= ', password_hash = ?';
 		$params[] = password_hash((string) $data['password'], PASSWORD_BCRYPT);
