@@ -3,6 +3,13 @@ declare(strict_types=1);
 
 http_response_code(403);
 
+if (!headers_sent()) {
+    header('X-Content-Type-Options: nosniff');
+    header('X-Frame-Options: DENY');
+    header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
+    header('Pragma: no-cache');
+}
+
 require_once __DIR__ . '/../config.php';
 
 $pageTitle = 'Registration Restricted | HPMRMS';
@@ -59,8 +66,7 @@ $pageTitle = 'Registration Restricted | HPMRMS';
             align-items: center;
             justify-content: center;
             font-family: Inter, "Segoe UI", Arial, sans-serif;
-            background:
-                radial-gradient(ellipse at 10% 10%, rgba(37, 99, 235, .12), transparent 35%),
+            background: radial-gradient(ellipse at 10% 10%, rgba(37, 99, 235, .12), transparent 35%),
                 radial-gradient(ellipse at 90% 90%, rgba(20, 184, 166, .10), transparent 35%),
                 var(--bg);
             color: var(--text);
@@ -120,11 +126,16 @@ $pageTitle = 'Registration Restricted | HPMRMS';
             background: var(--surface);
             color: var(--text);
             cursor: pointer;
-            transition: .2s;
+            transition: .2s ease;
         }
 
         .theme-toggle:hover {
             transform: translateY(-2px);
+            border-color: var(--primary);
+        }
+
+        .theme-toggle:active {
+            transform: translateY(0) scale(0.96);
         }
 
         .card {
@@ -133,6 +144,15 @@ $pageTitle = 'Registration Restricted | HPMRMS';
             border-radius: 24px;
             background: var(--surface);
             box-shadow: var(--shadow);
+            transition: transform .25s cubic-bezier(.22, 1, .36, 1),
+                box-shadow .25s cubic-bezier(.22, 1, .36, 1),
+                border-color .25s ease;
+        }
+
+        .card:hover,
+        .card:focus-within {
+            transform: translate3d(0, -4px, 0);
+            box-shadow: 0 30px 80px rgba(15, 23, 42, .14);
         }
 
         .card-content {
@@ -149,8 +169,7 @@ $pageTitle = 'Registration Restricted | HPMRMS';
             padding: 45px 30px;
             text-align: center;
             color: white;
-            background:
-                radial-gradient(circle at 50% 30%, rgba(255, 255, 255, .16), transparent 40%),
+            background: radial-gradient(circle at 50% 30%, rgba(255, 255, 255, .16), transparent 40%),
                 linear-gradient(145deg, #0f2748, #123c61 60%, #0f766e);
         }
 
@@ -165,6 +184,11 @@ $pageTitle = 'Registration Restricted | HPMRMS';
             background: rgba(255, 255, 255, .10);
             box-shadow: 0 20px 50px rgba(0, 0, 0, .15);
             backdrop-filter: blur(10px);
+            transition: transform .25s ease;
+        }
+
+        .card:hover .shield {
+            transform: scale(1.04);
         }
 
         .visual-panel h2 {
@@ -272,6 +296,10 @@ $pageTitle = 'Registration Restricted | HPMRMS';
             transition: .2s ease;
         }
 
+        .btn:active {
+            transform: scale(0.98);
+        }
+
         .btn-primary {
             color: white;
             background: var(--primary);
@@ -291,6 +319,7 @@ $pageTitle = 'Registration Restricted | HPMRMS';
 
         .btn-secondary:hover {
             background: var(--soft);
+            transform: translateY(-1px);
         }
 
         .btn:focus-visible,
@@ -361,13 +390,22 @@ $pageTitle = 'Registration Restricted | HPMRMS';
         }
 
         @media (prefers-reduced-motion: reduce) {
-
             *,
             *::before,
             *::after {
                 animation-duration: .01ms !important;
                 transition-duration: .01ms !important;
                 scroll-behavior: auto !important;
+            }
+
+            .card:hover,
+            .card:focus-within,
+            .card:hover .shield,
+            .btn:hover,
+            .btn:active,
+            .theme-toggle:hover,
+            .theme-toggle:active {
+                transform: none !important;
             }
         }
     </style>
@@ -379,7 +417,7 @@ $pageTitle = 'Registration Restricted | HPMRMS';
 
         <header class="topbar">
             <div class="brand">
-                <div class="brand-icon">
+                <div class="brand-icon" aria-hidden="true">
                     <svg width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                         <path d="M12 3v18M3 12h18" />
                         <rect x="3" y="3" width="18" height="18" rx="5" />
@@ -392,13 +430,12 @@ $pageTitle = 'Registration Restricted | HPMRMS';
                 </div>
             </div>
 
-            <button class="theme-toggle" type="button" id="themeToggle" aria-label="Toggle dark mode"
-                title="Toggle theme">
+            <button class="theme-toggle" type="button" id="themeToggle" aria-label="Switch to dark mode"
+                aria-pressed="false" title="Toggle theme">
                 <svg id="themeIcon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                    stroke-width="2">
-                    <circle cx="12" cy="12" r="4" />
+                    stroke-width="2" aria-hidden="true">
                     <path
-                        d="M12 2v2m0 16v2M4.93 4.93l1.42 1.42m11.3 11.3 1.42 1.42M2 12h2m16 0h2M4.93 19.07l1.42-1.42m11.3-11.3 1.42-1.42" />
+                        d="M20.985 12.486a9 9 0 1 1-9.473-9.472c.405-.022.617.46.402.803a6.5 6.5 0 0 0 8.268 8.268c.344-.215.825-.003.803.401z" />
                 </svg>
             </button>
         </header>
@@ -426,8 +463,8 @@ $pageTitle = 'Registration Restricted | HPMRMS';
                 <section class="content-panel">
 
                     <div class="status">
-                        <span class="status-dot"></span>
-                        ACCESS RESTRICTED · 403
+                        <span class="status-dot" aria-hidden="true"></span>
+                        ACCESS RESTRICTED &middot; 403
                     </div>
 
                     <h1>Registration<br>is Disabled</h1>
@@ -475,8 +512,8 @@ $pageTitle = 'Registration Restricted | HPMRMS';
         </main>
 
         <footer>
-            <span>© <?= date('Y') ?> HPMRMS. All rights reserved.</span>
-            <span>Authorized Access Only · Secure Hospital System</span>
+            <span>&copy; <?= date('Y') ?> HPMRMS. All rights reserved.</span>
+            <span>Authorized Access Only &middot; Secure Hospital System</span>
         </footer>
 
     </div>
@@ -486,11 +523,22 @@ $pageTitle = 'Registration Restricted | HPMRMS';
         const themeIcon = document.getElementById('themeIcon');
 
         function setTheme(theme) {
-            document.body.classList.toggle('dark', theme === 'dark');
+            const isDark = theme === 'dark';
+            document.body.classList.toggle('dark', isDark);
 
-            themeIcon.innerHTML = theme === 'dark'
-                ? '<circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.42 1.42m11.3 11.3 1.42 1.42M2 12h2m16 0h2M4.93 19.07l1.42-1.42m11.3-11.3 1.42-1.42"/>'
-                : '<path d="M20.985 12.486a9 9 0 1 1-9.473-9.472c.405-.022.617.46.402.803a6.5 6.5 0 0 0 8.268 8.268c.344-.215.825-.003.803.401z"/>';
+            if (themeToggle) {
+                themeToggle.setAttribute('aria-pressed', String(isDark));
+                themeToggle.setAttribute(
+                    'aria-label',
+                    isDark ? 'Switch to light mode' : 'Switch to dark mode'
+                );
+            }
+
+            if (themeIcon) {
+                themeIcon.innerHTML = isDark
+                    ? '<circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.42 1.42m11.3 11.3 1.42 1.42M2 12h2m16 0h2M4.93 19.07l1.42-1.42m11.3-11.3 1.42-1.42"/>'
+                    : '<path d="M20.985 12.486a9 9 0 1 1-9.473-9.472c.405-.022.617.46.402.803a6.5 6.5 0 0 0 8.268 8.268c.344-.215.825-.003.803.401z"/>';
+            }
         }
 
         let savedTheme = 'light';
@@ -503,19 +551,21 @@ $pageTitle = 'Registration Restricted | HPMRMS';
 
         setTheme(savedTheme);
 
-        themeToggle.addEventListener('click', function () {
-            const newTheme = document.body.classList.contains('dark')
-                ? 'light'
-                : 'dark';
+        if (themeToggle) {
+            themeToggle.addEventListener('click', function () {
+                const newTheme = document.body.classList.contains('dark')
+                    ? 'light'
+                    : 'dark';
 
-            setTheme(newTheme);
+                setTheme(newTheme);
 
-            try {
-                localStorage.setItem('hpmrms-theme', newTheme);
-            } catch (error) {
-                // Theme still works for the current page.
-            }
-        });
+                try {
+                    localStorage.setItem('hpmrms-theme', newTheme);
+                } catch (error) {
+                    // Theme still works for the current page.
+                }
+            });
+        }
     </script>
 
 </body>

@@ -87,10 +87,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 }
 
 include_once __DIR__ . '/../config.php';
-?>
 
+$allowedThemes = ['green', 'blue', 'purple', 'teal', 'maroon', 'dark'];
+$initialTheme = $_COOKIE['hpmrms_theme'] ?? 'teal';
+if (!in_array($initialTheme, $allowedThemes, true)) {
+    $initialTheme = 'teal';
+}
+?>
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="<?= htmlspecialchars($initialTheme, ENT_QUOTES, 'UTF-8') ?>">
 
 <head>
     <meta charset="UTF-8">
@@ -102,73 +107,36 @@ include_once __DIR__ . '/../config.php';
 
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700;800&display=swap"
+    <link
+        href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700;800&family=Noto+Sans+Ethiopic:wght@400;600;700&display=swap"
         rel="stylesheet">
 
     <style>
         :root {
-            --navy: #102c50;
+            --hpm-bg: #f3f6f9;
+            --hpm-surface: #ffffff;
+            --hpm-surface-subtle: #f8fafc;
+            --hpm-text: #0f172a;
+            --hpm-text-muted: #52637a;
+            --hpm-border: #dce4ec;
+            --hpm-radius-sm: 8px;
+            --hpm-radius-md: 12px;
+            --hpm-radius-lg: 18px;
+            --hpm-font: 'DM Sans', 'Noto Sans Ethiopic', system-ui, -apple-system, sans-serif;
+
+            --navy: #081a30;
             --ink: #172b43;
             --muted: #64748b;
 
+            /* Centralized theme tokens updated from HPM_THEMES */
             --primary: #0f766e;
             --primary-dark: #115e59;
             --primary-light: #ccfbf1;
             --primary-soft: #f0fdfa;
             --primary-highlight: #5eead4;
 
-            --page-bg: #f8fafc;
-            --surface: #ffffff;
-        }
-
-        /* COLOR THEMES */
-
-        body[data-theme="green"] {
-            --primary: #15803d;
-            --primary-dark: #166534;
-            --primary-light: #dcfce7;
-            --primary-soft: #f0fdf4;
-            --primary-highlight: #86efac;
-        }
-
-        body[data-theme="blue"] {
-            --primary: #2563eb;
-            --primary-dark: #1e40af;
-            --primary-light: #dbeafe;
-            --primary-soft: #eff6ff;
-            --primary-highlight: #93c5fd;
-        }
-
-        body[data-theme="purple"] {
-            --primary: #7c3aed;
-            --primary-dark: #5b21b6;
-            --primary-light: #ede9fe;
-            --primary-soft: #f5f3ff;
-            --primary-highlight: #c4b5fd;
-        }
-
-        body[data-theme="teal"] {
-            --primary: #0f766e;
-            --primary-dark: #115e59;
-            --primary-light: #ccfbf1;
-            --primary-soft: #f0fdfa;
-            --primary-highlight: #5eead4;
-        }
-
-        body[data-theme="maroon"] {
-            --primary: #9f1239;
-            --primary-dark: #881337;
-            --primary-light: #ffe4e6;
-            --primary-soft: #fff1f2;
-            --primary-highlight: #fda4af;
-        }
-
-        body[data-theme="dark"] {
-            --primary: #334155;
-            --primary-dark: #1e293b;
-            --primary-light: #e2e8f0;
-            --primary-soft: #f1f5f9;
-            --primary-highlight: #cbd5e1;
+            --page-bg: var(--hpm-bg);
+            --surface: var(--hpm-surface);
         }
 
         * {
@@ -182,7 +150,7 @@ include_once __DIR__ . '/../config.php';
 
         body {
             margin: 0;
-            font-family: 'DM Sans', sans-serif;
+            font-family: var(--hpm-font);
             color: var(--ink);
             background: var(--page-bg);
             overflow-x: hidden;
@@ -207,14 +175,13 @@ include_once __DIR__ . '/../config.php';
         }
 
         /* NAVIGATION */
-
         .navbar {
             position: absolute;
             top: 0;
             left: 0;
             width: 100%;
             z-index: 50;
-            padding: 17px 5%;
+            padding: 16px 5%;
             border-bottom: 1px solid rgba(255, 255, 255, .14);
         }
 
@@ -230,29 +197,31 @@ include_once __DIR__ . '/../config.php';
         .brand {
             display: flex;
             align-items: center;
-            gap: 12px;
-            color: white;
+            gap: 13px;
+            color: #fff;
             flex-shrink: 0;
         }
 
         .brand img {
-            width: 46px;
-            height: 46px;
+            width: 56px;
+            height: 56px;
+            min-width: 56px;
             object-fit: contain;
-            background: white;
+            background: #fff;
             border-radius: 50%;
-            padding: 4px;
+            padding: 3px;
+            box-shadow: 0 6px 18px rgba(0, 0, 0, .28);
         }
 
         .brand strong {
             display: block;
-            font-size: 14px;
+            font-size: 14.5px;
             letter-spacing: .05em;
         }
 
         .brand small {
             display: block;
-            font-size: 9px;
+            font-size: 9.5px;
             color: #cbd5e1;
             margin-top: 3px;
         }
@@ -264,7 +233,7 @@ include_once __DIR__ . '/../config.php';
         }
 
         .nav-links a {
-            font-size: 11px;
+            font-size: 11.5px;
             font-weight: 600;
             color: #e2e8f0;
             transition: .2s;
@@ -277,37 +246,37 @@ include_once __DIR__ . '/../config.php';
         .nav-login {
             padding: 10px 17px;
             border: 1px solid rgba(255, 255, 255, .45);
-            border-radius: 9px;
+            border-radius: var(--hpm-radius-sm);
         }
 
         .menu-toggle {
             display: none;
             background: rgba(255, 255, 255, .12);
-            color: white;
+            color: #fff;
             border: 1px solid rgba(255, 255, 255, .2);
-            border-radius: 9px;
+            border-radius: var(--hpm-radius-sm);
             padding: 8px 12px;
             cursor: pointer;
         }
 
         /* THEME PICKER */
-
         .theme-control {
             display: flex;
             align-items: center;
             gap: 9px;
-            padding: 7px 10px;
-            border: 1px solid rgba(255, 255, 255, .2);
+            padding: 7px 12px;
+            border: 1px solid rgba(255, 255, 255, .22);
             border-radius: 30px;
-            background: rgba(255, 255, 255, .09);
+            background: rgba(8, 26, 48, .55);
+            backdrop-filter: blur(8px);
             flex-shrink: 0;
         }
 
-        .theme-control>span {
-            color: white;
-            font-size: 9px;
+        .theme-control > span {
+            color: #fff;
+            font-size: 9.5px;
             font-weight: 800;
-            letter-spacing: .08em;
+            letter-spacing: .1em;
         }
 
         .theme-options {
@@ -317,37 +286,34 @@ include_once __DIR__ . '/../config.php';
         }
 
         .theme-option {
-            width: 20px;
-            height: 20px;
+            width: 21px;
+            height: 21px;
             padding: 0;
-            border: 2px solid rgba(255, 255, 255, .5);
+            border: 2px solid rgba(255, 255, 255, .55);
             border-radius: 50%;
             cursor: pointer;
-            transition: transform .2s;
+            transition: transform .2s, box-shadow .2s;
         }
 
         .theme-option:hover {
-            transform: scale(1.18);
+            transform: scale(1.16);
         }
 
         .theme-option[aria-pressed="true"] {
-            border: 3px solid white;
-            outline: 2px solid var(--primary-highlight);
-            outline-offset: 2px;
+            border: 3px solid #fff;
+            box-shadow: 0 0 0 2px var(--primary-highlight);
         }
 
         /* HERO */
-
         .hero {
             min-height: 780px;
             position: relative;
             display: flex;
             align-items: center;
-            background:
-                linear-gradient(105deg,
-                    rgba(7, 25, 49, .94) 0%,
-                    rgba(10, 44, 69, .83) 48%,
-                    rgba(10, 60, 73, .66) 100%),
+            background: linear-gradient(105deg,
+                rgba(7, 25, 49, .94) 0%,
+                rgba(10, 44, 69, .83) 48%,
+                rgba(10, 60, 73, .66) 100%),
                 url('/HPMRMS/assets/images/bhu-campus.png') center/cover no-repeat;
         }
 
@@ -366,7 +332,7 @@ include_once __DIR__ . '/../config.php';
             width: 100%;
             max-width: 1450px;
             margin: auto;
-            padding: 125px 5% 110px;
+            padding: 136px 5% 110px;
             display: grid;
             grid-template-columns: 1.1fr .75fr;
             align-items: center;
@@ -374,7 +340,7 @@ include_once __DIR__ . '/../config.php';
         }
 
         .hero-copy {
-            color: white;
+            color: #fff;
             animation: slideUp .8s ease both;
         }
 
@@ -431,19 +397,19 @@ include_once __DIR__ . '/../config.php';
             justify-content: center;
             align-items: center;
             padding: 13px 21px;
-            border-radius: 10px;
+            border-radius: var(--hpm-radius-sm);
             font-size: 12px;
             font-weight: 700;
             transition: .25s;
         }
 
         .hero-button.primary {
-            color: white;
+            color: #fff;
             background: var(--primary);
         }
 
         .hero-button.secondary {
-            color: white;
+            color: #fff;
             border: 1px solid rgba(255, 255, 255, .4);
             background: rgba(255, 255, 255, .08);
         }
@@ -467,7 +433,7 @@ include_once __DIR__ . '/../config.php';
         .hero-facts strong {
             display: block;
             font-size: 12px;
-            color: white;
+            color: #fff;
         }
 
         .hero-facts small {
@@ -476,14 +442,13 @@ include_once __DIR__ . '/../config.php';
         }
 
         /* LOGIN CARD */
-
         .login-card {
             width: 100%;
             max-width: 460px;
             justify-self: end;
             padding: 36px;
-            background: rgba(255, 255, 255, .97);
-            border: 1px solid rgba(255, 255, 255, .65);
+            background: rgba(255, 255, 255, .98);
+            border: 1px solid var(--hpm-border);
             border-radius: 22px;
             box-shadow: 0 30px 90px rgba(0, 0, 0, .25);
             animation: floatIn .9s ease both;
@@ -493,24 +458,31 @@ include_once __DIR__ . '/../config.php';
         .login-logo {
             display: flex;
             align-items: center;
-            gap: 12px;
+            gap: 15px;
             margin-bottom: 28px;
         }
 
         .login-logo img {
-            width: 48px;
-            height: 48px;
+            width: 72px;
+            height: 72px;
+            min-width: 72px;
             object-fit: contain;
+            background: #fff;
+            border-radius: 50%;
+            padding: 4px;
+            border: 2px solid var(--primary-light);
+            box-shadow: 0 8px 20px rgba(15, 23, 42, .12);
         }
 
         .login-logo strong {
             display: block;
-            font-size: 13px;
+            font-size: 14px;
+            color: var(--navy);
         }
 
         .login-logo small {
-            color: #64748b;
-            font-size: 10px;
+            color: var(--muted);
+            font-size: 11px;
         }
 
         .login-kicker {
@@ -525,12 +497,12 @@ include_once __DIR__ . '/../config.php';
             font-size: 29px;
             line-height: 1.2;
             font-weight: 800;
-            color: #102c50;
+            color: var(--navy);
             margin: 0;
         }
 
         .login-intro {
-            color: #64748b;
+            color: var(--muted);
             font-size: 12px;
             line-height: 1.8;
             margin: 11px 0 25px;
@@ -555,11 +527,11 @@ include_once __DIR__ . '/../config.php';
         .input-wrap input {
             width: 100%;
             height: 50px;
-            border: 1px solid #dbe3ed;
-            background: #f8fafc;
-            border-radius: 10px;
+            border: 1px solid var(--hpm-border);
+            background: var(--hpm-surface-subtle);
+            border-radius: var(--hpm-radius-sm);
             padding: 0 44px 0 15px;
-            font-size: 12px;
+            font-size: 13px;
             color: #1e293b;
             transition: .2s;
         }
@@ -568,7 +540,7 @@ include_once __DIR__ . '/../config.php';
             outline: none;
             border-color: var(--primary);
             box-shadow: 0 0 0 4px var(--primary-light);
-            background: white;
+            background: #fff;
         }
 
         .input-icon {
@@ -604,8 +576,8 @@ include_once __DIR__ . '/../config.php';
             align-items: center;
             gap: 10px;
             border: none;
-            border-radius: 10px;
-            color: white;
+            border-radius: var(--hpm-radius-sm);
+            color: #fff;
             background: linear-gradient(110deg, var(--primary), var(--primary-dark));
             font-size: 13px;
             font-weight: 700;
@@ -615,7 +587,7 @@ include_once __DIR__ . '/../config.php';
 
         .submit-button:hover {
             transform: translateY(-2px);
-            box-shadow: 0 10px 25px rgba(15, 118, 110, .23);
+            box-shadow: 0 10px 25px color-mix(in srgb, var(--primary) 30%, transparent);
         }
 
         .secure-note {
@@ -624,17 +596,17 @@ include_once __DIR__ . '/../config.php';
             gap: 10px;
             margin-top: 20px;
             padding: 13px;
-            border-radius: 10px;
+            border-radius: var(--hpm-radius-sm);
             background: var(--primary-soft);
             color: var(--primary-dark);
-            font-size: 10px;
+            font-size: 10.5px;
             line-height: 1.7;
         }
 
         .signup-note {
             text-align: center;
-            color: #64748b;
-            font-size: 11px;
+            color: var(--muted);
+            font-size: 11.5px;
             margin-top: 22px;
         }
 
@@ -644,7 +616,6 @@ include_once __DIR__ . '/../config.php';
         }
 
         /* GENERAL SECTIONS */
-
         .section {
             padding: 90px 5%;
         }
@@ -670,7 +641,7 @@ include_once __DIR__ . '/../config.php';
 
         .section-heading h2 {
             font-size: clamp(27px, 3.5vw, 40px);
-            color: #102c50;
+            color: var(--navy);
             font-weight: 800;
             margin: 13px 0;
             letter-spacing: -.035em;
@@ -678,12 +649,11 @@ include_once __DIR__ . '/../config.php';
 
         .section-heading p {
             font-size: 13px;
-            color: #64748b;
+            color: var(--muted);
             line-height: 1.9;
         }
 
         /* ABOUT */
-
         .about-section {
             background: var(--page-bg);
         }
@@ -700,8 +670,7 @@ include_once __DIR__ . '/../config.php';
             border-radius: 20px;
             overflow: hidden;
             position: relative;
-            background:
-                linear-gradient(0deg, rgba(7, 25, 49, .35), transparent),
+            background: linear-gradient(0deg, rgba(7, 25, 49, .35), transparent),
                 url('/HPMRMS/assets/images/bhu-campus.png') center/cover;
             box-shadow: 0 20px 45px rgba(15, 23, 42, .12);
         }
@@ -712,9 +681,9 @@ include_once __DIR__ . '/../config.php';
             bottom: 20px;
             right: 20px;
             background: rgba(8, 34, 55, .83);
-            color: white;
+            color: #fff;
             padding: 17px;
-            border-radius: 12px;
+            border-radius: var(--hpm-radius-md);
             backdrop-filter: blur(10px);
             font-size: 12px;
         }
@@ -723,12 +692,12 @@ include_once __DIR__ . '/../config.php';
             font-size: 34px;
             font-weight: 800;
             line-height: 1.2;
-            color: #102c50;
+            color: var(--navy);
             margin: 12px 0 18px;
         }
 
         .about-content p {
-            color: #64748b;
+            color: var(--muted);
             font-size: 13px;
             line-height: 2;
             margin-bottom: 15px;
@@ -761,9 +730,8 @@ include_once __DIR__ . '/../config.php';
         }
 
         /* PURPOSE / MISSION / VISION */
-
         .identity-section {
-            background: white;
+            background: #fff;
         }
 
         .identity-grid {
@@ -774,9 +742,9 @@ include_once __DIR__ . '/../config.php';
 
         .identity-card {
             padding: 30px;
-            border: 1px solid #e5eaf0;
+            border: 1px solid var(--hpm-border);
             border-radius: 17px;
-            background: white;
+            background: #fff;
             transition: transform .3s, box-shadow .3s;
         }
 
@@ -797,20 +765,19 @@ include_once __DIR__ . '/../config.php';
         }
 
         .identity-card h3 {
-            color: #102c50;
+            color: var(--navy);
             font-size: 17px;
             font-weight: 800;
             margin: 20px 0 10px;
         }
 
         .identity-card p {
-            color: #64748b;
+            color: var(--muted);
             font-size: 12px;
             line-height: 1.9;
         }
 
         /* MOVING MODULE CARDS */
-
         .modules-section {
             background: var(--primary-soft);
             overflow: hidden;
@@ -838,8 +805,8 @@ include_once __DIR__ . '/../config.php';
             width: 270px;
             min-height: 230px;
             padding: 26px;
-            background: white;
-            border: 1px solid #e2e8f0;
+            background: #fff;
+            border: 1px solid var(--hpm-border);
             border-radius: 17px;
             box-shadow: 0 8px 20px rgba(15, 23, 42, .045);
             transition: transform .3s, box-shadow .3s;
@@ -862,20 +829,20 @@ include_once __DIR__ . '/../config.php';
         }
 
         .module-card h3 {
-            color: #102c50;
+            color: var(--navy);
             font-size: 15px;
             font-weight: 800;
             margin: 19px 0 10px;
         }
 
         .module-card p {
-            color: #64748b;
+            color: var(--muted);
             font-size: 11px;
             line-height: 1.9;
         }
 
         .module-hint {
-            color: #64748b;
+            color: var(--muted);
             text-align: center;
             font-size: 10px;
             margin-top: 10px;
@@ -893,9 +860,8 @@ include_once __DIR__ . '/../config.php';
         }
 
         /* USER ROLES */
-
         .roles-section {
-            background: white;
+            background: #fff;
         }
 
         .roles-grid {
@@ -905,7 +871,7 @@ include_once __DIR__ . '/../config.php';
         }
 
         .role-card {
-            border: 1px solid #e5eaf0;
+            border: 1px solid var(--hpm-border);
             border-radius: 13px;
             padding: 22px;
             display: flex;
@@ -934,21 +900,20 @@ include_once __DIR__ . '/../config.php';
         .role-card h3 {
             font-size: 13px;
             font-weight: 800;
-            color: #102c50;
+            color: var(--navy);
         }
 
         .role-card p {
-            font-size: 10px;
-            color: #64748b;
+            font-size: 10.5px;
+            color: var(--muted);
             line-height: 1.8;
             margin-top: 6px;
         }
 
         /* PRIVACY */
-
         .privacy-section {
-            background: #102c50;
-            color: white;
+            background: var(--navy);
+            color: #fff;
         }
 
         .privacy-grid {
@@ -992,13 +957,12 @@ include_once __DIR__ . '/../config.php';
         }
 
         .privacy-item span {
-            font-size: 10px;
+            font-size: 10.5px;
             color: #dbeafe;
             line-height: 1.8;
         }
 
         /* CTA */
-
         .cta-section {
             padding: 70px 5%;
             background: var(--primary-soft);
@@ -1007,20 +971,19 @@ include_once __DIR__ . '/../config.php';
 
         .cta-section h2 {
             font-size: clamp(24px, 3.5vw, 35px);
-            color: #102c50;
+            color: var(--navy);
             font-weight: 800;
         }
 
         .cta-section p {
             font-size: 12px;
-            color: #64748b;
+            color: var(--muted);
             margin: 13px 0 23px;
         }
 
         /* FOOTER */
-
         .footer {
-            background: #091d35;
+            background: #061426;
             color: #cbd5e1;
             padding: 36px 5%;
         }
@@ -1038,25 +1001,25 @@ include_once __DIR__ . '/../config.php';
         .footer-brand {
             display: flex;
             align-items: center;
-            gap: 12px;
+            gap: 13px;
         }
 
         .footer-brand img {
-            width: 43px;
-            height: 43px;
+            width: 54px;
+            height: 54px;
+            min-width: 54px;
             object-fit: contain;
-            background: white;
+            background: #fff;
             border-radius: 50%;
             padding: 3px;
         }
 
         .footer p {
-            font-size: 10px;
+            font-size: 10.5px;
             line-height: 1.8;
         }
 
         /* SCROLL REVEAL */
-
         .reveal {
             opacity: 0;
             transform: translateY(30px);
@@ -1093,7 +1056,6 @@ include_once __DIR__ . '/../config.php';
         }
 
         /* BACK TO TOP */
-
         .top-button {
             position: fixed;
             right: 22px;
@@ -1104,9 +1066,9 @@ include_once __DIR__ . '/../config.php';
             place-items: center;
             border: none;
             border-radius: 12px;
-            color: white;
+            color: #fff;
             background: var(--primary);
-            box-shadow: 0 8px 22px rgba(15, 118, 110, .25);
+            box-shadow: 0 8px 22px rgba(15, 23, 42, .22);
             cursor: pointer;
             opacity: 0;
             visibility: hidden;
@@ -1121,16 +1083,12 @@ include_once __DIR__ . '/../config.php';
             transform: translateY(0);
         }
 
-        /* KEYBOARD ACCESSIBILITY */
-
         a:focus-visible,
         button:focus-visible,
         input:focus-visible {
             outline: 3px solid var(--primary-highlight);
             outline-offset: 3px;
         }
-
-        /* TABLET */
 
         @media (max-width: 1050px) {
             .hero-inner {
@@ -1202,16 +1160,11 @@ include_once __DIR__ . '/../config.php';
                 min-height: 340px;
             }
 
-            .identity-grid {
-                grid-template-columns: repeat(2, minmax(0, 1fr));
-            }
-
+            .identity-grid,
             .roles-grid {
                 grid-template-columns: repeat(2, minmax(0, 1fr));
             }
         }
-
-        /* MOBILE NAVIGATION AND LAYOUT */
 
         @media (max-width: 800px) {
             .navbar {
@@ -1225,7 +1178,7 @@ include_once __DIR__ . '/../config.php';
             .nav-links {
                 display: none;
                 position: absolute;
-                top: 75px;
+                top: 84px;
                 left: 5%;
                 right: 5%;
                 padding: 20px;
@@ -1233,7 +1186,7 @@ include_once __DIR__ . '/../config.php';
                 align-items: stretch;
                 gap: 15px;
                 border-radius: 14px;
-                background: #102c50;
+                background: var(--navy);
                 box-shadow: 0 15px 30px rgba(0, 0, 0, .2);
             }
 
@@ -1250,7 +1203,7 @@ include_once __DIR__ . '/../config.php';
             }
 
             .hero-inner {
-                padding-top: 125px;
+                padding-top: 134px;
                 padding-bottom: 90px;
             }
         }
@@ -1265,16 +1218,17 @@ include_once __DIR__ . '/../config.php';
             }
 
             .brand {
-                gap: 7px;
+                gap: 8px;
             }
 
             .brand img {
-                width: 36px;
-                height: 36px;
+                width: 44px;
+                height: 44px;
+                min-width: 44px;
             }
 
             .brand strong {
-                font-size: 10px;
+                font-size: 10.5px;
             }
 
             .brand small {
@@ -1286,7 +1240,7 @@ include_once __DIR__ . '/../config.php';
                 gap: 5px;
             }
 
-            .theme-control>span {
+            .theme-control > span {
                 display: none;
             }
 
@@ -1304,7 +1258,7 @@ include_once __DIR__ . '/../config.php';
             }
 
             .hero-inner {
-                padding: 120px 5% 75px;
+                padding: 126px 5% 75px;
             }
 
             .hero-title {
@@ -1322,6 +1276,12 @@ include_once __DIR__ . '/../config.php';
             .login-card {
                 padding: 24px 19px;
                 border-radius: 17px;
+            }
+
+            .login-logo img {
+                width: 60px;
+                height: 60px;
+                min-width: 60px;
             }
 
             .login-card h2 {
@@ -1395,10 +1355,7 @@ include_once __DIR__ . '/../config.php';
             }
         }
 
-        /* REDUCED MOTION */
-
         @media (prefers-reduced-motion: reduce) {
-
             *,
             *::before,
             *::after {
@@ -1420,76 +1377,46 @@ include_once __DIR__ . '/../config.php';
     </style>
 </head>
 
-<body data-theme="teal">
-
-    <!-- NAVIGATION -->
+<body data-theme="<?= htmlspecialchars($initialTheme, ENT_QUOTES, 'UTF-8') ?>">
 
     <header class="navbar">
         <div class="nav-inner">
-
             <a href="#home" class="brand">
-                <img src="/HPMRMS/assets/images/bhu-logo.jpg" alt="Bule Hora University logo">
+                <img src="/HPMRMS/assets/images/bhu-logo.png"
+                    onerror="this.onerror=null;this.src='/HPMRMS/assets/images/bhu-logo.jpg';"
+                    alt="Bule Hora University logo">
                 <span>
                     <strong>BULE HORA UNIVERSITY</strong>
                     <small>HOSPITAL MANAGEMENT SYSTEM</small>
                 </span>
             </a>
 
-            <!-- COLOR THEME CHANGER -->
-
             <div class="theme-control" aria-label="Choose color theme">
                 <span>THEME</span>
-
-                <div class="theme-options">
-                    <button type="button" class="theme-option" style="background:#15803d" data-theme-choice="green"
-                        aria-label="Green theme" title="Green" aria-pressed="false"></button>
-
-                    <button type="button" class="theme-option" style="background:#2563eb" data-theme-choice="blue"
-                        aria-label="Blue theme" title="Blue" aria-pressed="false"></button>
-
-                    <button type="button" class="theme-option" style="background:#7c3aed" data-theme-choice="purple"
-                        aria-label="Purple theme" title="Purple" aria-pressed="false"></button>
-
-                    <button type="button" class="theme-option" style="background:#0f766e" data-theme-choice="teal"
-                        aria-label="Teal theme" title="Teal" aria-pressed="true"></button>
-
-                    <button type="button" class="theme-option" style="background:#9f1239" data-theme-choice="maroon"
-                        aria-label="Maroon theme" title="Maroon" aria-pressed="false"></button>
-
-                    <button type="button" class="theme-option" style="background:#334155" data-theme-choice="dark"
-                        aria-label="Dark navy theme" title="Dark Navy" aria-pressed="false"></button>
-                </div>
+                <div class="theme-options" id="themeOptions"></div>
             </div>
 
             <button class="menu-toggle" id="menuToggle" aria-label="Open navigation" aria-expanded="false"
-                aria-controls="navLinks">
-                ☰
-            </button>
+                aria-controls="navLinks">☰</button>
 
             <nav class="nav-links" id="navLinks">
                 <a href="#home">Home</a>
                 <a href="#about">About System</a>
-                <a href="#mission">Mission & Vision</a>
+                <a href="#mission">Mission &amp; Vision</a>
                 <a href="#modules">Modules</a>
                 <a href="#roles">User Roles</a>
                 <a href="#login" class="nav-login">Sign In</a>
             </nav>
-
         </div>
     </header>
 
     <main>
-
-        <!-- HERO -->
-
         <section class="hero" id="home">
             <div class="hero-inner">
-
                 <div class="hero-copy">
-
                     <div class="eyebrow">
                         <span class="live-dot"></span>
-                        BULE HORA UNIVERSITY • ETHIOPIA
+                        BULE HORA UNIVERSITY &bull; ETHIOPIA
                     </div>
 
                     <h1 class="hero-title">
@@ -1499,49 +1426,28 @@ include_once __DIR__ . '/../config.php';
                     </h1>
 
                     <p class="hero-description">
-                        Welcome to the Hospital Patient and Medical Record
-                        Management System (HPMRMS), an information management
-                        platform designed to support organized hospital
-                        operations, patient information management and
-                        coordinated healthcare workflows.
+                        Welcome to the Hospital Patient and Medical Record Management System (HPMRMS),
+                        an information management platform designed to support organized hospital
+                        operations, patient information management and coordinated healthcare workflows.
                     </p>
 
                     <div class="hero-buttons">
-                        <a href="#login" class="hero-button primary">
-                            Access System →
-                        </a>
-
-                        <a href="#about" class="hero-button secondary">
-                            Discover HPMRMS
-                        </a>
+                        <a href="#login" class="hero-button primary">Access System &rarr;</a>
+                        <a href="#about" class="hero-button secondary">Discover HPMRMS</a>
                     </div>
 
                     <div class="hero-facts">
-                        <div>
-                            <strong>Patient-centered</strong>
-                            <small>Information management</small>
-                        </div>
-
-                        <div>
-                            <strong>Role-based</strong>
-                            <small>System access</small>
-                        </div>
-
-                        <div>
-                            <strong>Centralized</strong>
-                            <small>Hospital records</small>
-                        </div>
+                        <div><strong>Patient-centered</strong><small>Information management</small></div>
+                        <div><strong>Role-based</strong><small>System access</small></div>
+                        <div><strong>Centralized</strong><small>Hospital records</small></div>
                     </div>
-
                 </div>
 
-                <!-- LOGIN CARD -->
-
                 <div class="login-card" id="login">
-
                     <div class="login-logo">
-                        <img src="/HPMRMS/assets/images/bhu-logo.jpg" alt="Bule Hora University">
-
+                        <img src="/HPMRMS/assets/images/bhu-logo.png"
+                            onerror="this.onerror=null;this.src='/HPMRMS/assets/images/bhu-logo.jpg';"
+                            alt="Bule Hora University">
                         <div>
                             <strong>BULE HORA UNIVERSITY</strong>
                             <small>HPMRMS Secure Access Portal</small>
@@ -1549,39 +1455,32 @@ include_once __DIR__ . '/../config.php';
                     </div>
 
                     <p class="login-kicker">AUTHORIZED PERSONNEL</p>
-
                     <h2>Welcome Back</h2>
-
                     <p class="login-intro">
-                        Sign in using your registered username or email
-                        and password to access your authorized workspace.
+                        Sign in using your registered username or email and password to access your authorized
+                        workspace.
                     </p>
 
                     <?php render_flash(); ?>
 
                     <form method="post" action="/HPMRMS/auth/login.php">
-
                         <div class="form-group">
                             <label for="identifier">Username or Email</label>
-
                             <div class="input-wrap">
                                 <input type="text" id="identifier" name="identifier"
                                     placeholder="Enter username or email" autocomplete="username" required autofocus>
-
-                                <span class="input-icon" aria-hidden="true">✉</span>
+                                <span class="input-icon" aria-hidden="true">&#9993;</span>
                             </div>
                         </div>
 
                         <div class="form-group">
                             <label for="password">Password</label>
-
                             <div class="input-wrap">
                                 <input type="password" id="password" name="password" placeholder="Enter your password"
                                     autocomplete="current-password" required>
-
                                 <button type="button" class="password-toggle" id="togglePassword"
                                     aria-label="Show password" aria-pressed="false">
-                                    <span id="eyeIcon" aria-hidden="true">◉</span>
+                                    <span id="eyeIcon" aria-hidden="true">&#9673;</span>
                                 </button>
                             </div>
                         </div>
@@ -1591,36 +1490,28 @@ include_once __DIR__ . '/../config.php';
 
                         <button type="submit" class="submit-button">
                             Sign In to HPMRMS
-                            <span aria-hidden="true">→</span>
+                            <span aria-hidden="true">&rarr;</span>
                         </button>
-
                     </form>
 
                     <div class="secure-note">
-                        <span aria-hidden="true">🛡</span>
+                        <span aria-hidden="true">&#128737;</span>
                         <span>
                             <strong>Security and Confidentiality</strong><br>
-                            Access to hospital information is restricted
-                            according to authorized roles and permissions.
+                            Access to hospital information is restricted according to authorized roles and permissions.
                             Protect your login credentials.
                         </span>
                     </div>
 
                     <p class="signup-note">
-                        New user?
-                        <a href="signup.php">Create an account</a>
+                        New user? <a href="/HPMRMS/auth/signup.php">Create an account</a>
                     </p>
-
                 </div>
-
             </div>
         </section>
 
-        <!-- ABOUT SYSTEM -->
-
         <section class="section about-section" id="about">
             <div class="section-container about-grid">
-
                 <div class="about-image reveal">
                     <div class="image-caption">
                         <strong>Bule Hora University</strong><br>
@@ -1630,621 +1521,324 @@ include_once __DIR__ . '/../config.php';
 
                 <div class="about-content reveal">
                     <span class="section-label">About the System</span>
-
                     <h2>Advancing Hospital Information Management</h2>
-
                     <p>
-                        A hospital manages a wide range of information every day.
-                        Patient registration, appointments, clinical documentation,
-                        prescriptions, laboratory investigations and administrative
-                        activities all require accurate and organized records.
+                        A hospital manages a wide range of information every day. Patient registration,
+                        appointments, clinical documentation, prescriptions, laboratory investigations and
+                        administrative activities all require accurate and organized records.
                     </p>
-
                     <p>
-                        The Hospital Patient and Medical Record Management System
-                        (HPMRMS) is designed to bring these information-management
-                        activities together through a centralized digital platform.
-                        It supports authorized hospital personnel in recording,
-                        retrieving and managing relevant information throughout
-                        hospital workflows.
+                        The Hospital Patient and Medical Record Management System (HPMRMS) is designed to
+                        bring these information-management activities together through a centralized digital
+                        platform.
                     </p>
-
-                    <p>
-                        By organizing information and providing role-based access,
-                        the system aims to reduce fragmented record handling,
-                        support coordination among departments and improve the
-                        availability of authorized information.
-                    </p>
-
                     <div class="about-points">
-                        <div class="about-point">
-                            <span class="check">✓</span>
-                            Centralized patient registration and demographic records
-                        </div>
-
-                        <div class="about-point">
-                            <span class="check">✓</span>
-                            Organized appointments and visit management
-                        </div>
-
-                        <div class="about-point">
-                            <span class="check">✓</span>
-                            Structured medical records and treatment information
-                        </div>
-
-                        <div class="about-point">
-                            <span class="check">✓</span>
-                            Laboratory, prescription and reporting workflows
-                        </div>
+                        <div class="about-point"><span class="check">&#10003;</span>Centralized patient registration and
+                            demographic records</div>
+                        <div class="about-point"><span class="check">&#10003;</span>Organized appointments and visit
+                            management</div>
+                        <div class="about-point"><span class="check">&#10003;</span>Structured medical records and
+                            treatment information</div>
+                        <div class="about-point"><span class="check">&#10003;</span>Laboratory, prescription and
+                            reporting workflows</div>
                     </div>
                 </div>
-
             </div>
         </section>
-
-        <!-- PURPOSE / MISSION / VISION -->
 
         <section class="section identity-section" id="mission">
             <div class="section-container">
-
                 <div class="section-heading reveal">
                     <span class="section-label">Our Direction</span>
-                    <h2>Purpose, Mission & Vision</h2>
-                    <p>
-                        The principles that guide the design and intended
-                        contribution of the HPMRMS project.
-                    </p>
+                    <h2>Purpose, Mission &amp; Vision</h2>
+                    <p>The principles that guide the design and intended contribution of the HPMRMS project.</p>
                 </div>
 
                 <div class="identity-grid">
-
                     <article class="identity-card reveal">
-                        <div class="identity-icon">◎</div>
+                        <div class="identity-icon">&#9678;</div>
                         <h3>Our Purpose</h3>
-                        <p>
-                            To provide a centralized information management
-                            platform that supports patient registration,
-                            appointment coordination, medical record
-                            organization, laboratory information and
-                            hospital administrative workflows.
-                        </p>
+                        <p>To provide a centralized information management platform that supports patient registration,
+                            appointment coordination, medical record organization, laboratory information and hospital
+                            administrative workflows.</p>
                     </article>
-
                     <article class="identity-card reveal">
-                        <div class="identity-icon">✦</div>
+                        <div class="identity-icon">&#10022;</div>
                         <h3>Our Mission</h3>
-                        <p>
-                            To support healthcare personnel through
-                            organized, accessible and reliable hospital
-                            information management while promoting
-                            confidentiality, accuracy and responsible
-                            handling of patient records.
-                        </p>
+                        <p>To support healthcare personnel through organized, accessible and reliable hospital
+                            information management while promoting confidentiality, accuracy and responsible handling of
+                            patient records.</p>
                     </article>
-
                     <article class="identity-card reveal">
-                        <div class="identity-icon">⌖</div>
+                        <div class="identity-icon">&#8982;</div>
                         <h3>Our Vision</h3>
-                        <p>
-                            To contribute to a modern, efficient and
-                            information-driven hospital environment where
-                            authorized personnel can coordinate workflows
-                            using structured and dependable information.
-                        </p>
+                        <p>To contribute to a modern, efficient and information-driven hospital environment where
+                            authorized personnel can coordinate workflows using structured and dependable
+                            information.</p>
                     </article>
-
                 </div>
             </div>
         </section>
 
-        <!-- SYSTEM MODULES -->
-
         <section class="section modules-section" id="modules">
-
             <div class="section-container">
                 <div class="section-heading reveal">
                     <span class="section-label">System Functionality</span>
                     <h2>Integrated Hospital Management Modules</h2>
-                    <p>
-                        Six major functional areas designed to organize
-                        hospital information and support daily administrative
-                        and healthcare-related workflows.
-                    </p>
+                    <p>Six major functional areas designed to organize hospital information and support daily
+                        administrative and healthcare-related workflows.</p>
                 </div>
             </div>
 
             <div class="module-viewport" aria-label="Hospital management system modules">
-
                 <div class="module-track">
-
                     <?php
                     $modules = [
-                        [
-                            'icon' => '♙',
-                            'title' => 'Patient Management',
-                            'description' => 'Patient registration, demographic information, identification, searching and patient record management.'
-                        ],
-                        [
-                            'icon' => '▦',
-                            'title' => 'Appointment & Visit',
-                            'description' => 'Appointment scheduling, visit coordination, check-in and management of patient visits.'
-                        ],
-                        [
-                            'icon' => '▤',
-                            'title' => 'Medical Records',
-                            'description' => 'Organized medical history, treatments, prescriptions and authorized clinical documentation.'
-                        ],
-                        [
-                            'icon' => '⚕',
-                            'title' => 'Laboratory & Diagnostic',
-                            'description' => 'Management of laboratory requests, diagnostic information, result entry and verification workflows.'
-                        ],
-                        [
-                            'icon' => '♙',
-                            'title' => 'User & Access Management',
-                            'description' => 'User accounts, role-based permissions, authentication and accountability.'
-                        ],
-                        [
-                            'icon' => '▥',
-                            'title' => 'Reports & Dashboard',
-                            'description' => 'Organized summaries, operational reports and management information.'
-                        ],
+                        ['icon' => '&#9817;', 'title' => 'Patient Management', 'description' => 'Patient registration, demographic information, identification, searching and patient record management.'],
+                        ['icon' => '&#9638;', 'title' => 'Appointment & Visit', 'description' => 'Appointment scheduling, visit coordination, check-in and management of patient visits.'],
+                        ['icon' => '&#9780;', 'title' => 'Medical Records', 'description' => 'Organized medical history, treatments, prescriptions and authorized clinical documentation.'],
+                        ['icon' => '&#9877;', 'title' => 'Laboratory & Diagnostic', 'description' => 'Management of laboratory requests, diagnostic information, result entry and verification workflows.'],
+                        ['icon' => '&#9817;', 'title' => 'User & Access Management', 'description' => 'User accounts, role-based permissions, authentication and accountability.'],
+                        ['icon' => '&#9781;', 'title' => 'Reports & Dashboard', 'description' => 'Organized summaries, operational reports and management information.'],
                     ];
-                    ?>
-
-                    <?php foreach (array_merge($modules, $modules) as $module): ?>
+                    foreach (array_merge($modules, $modules) as $module):
+                        ?>
                         <article class="module-card">
-                            <div class="module-icon" aria-hidden="true">
-                                <?= htmlspecialchars($module['icon'], ENT_QUOTES, 'UTF-8') ?>
-                            </div>
-
-                            <h3>
-                                <?= htmlspecialchars($module['title'], ENT_QUOTES, 'UTF-8') ?>
-                            </h3>
-
-                            <p>
-                                <?= htmlspecialchars($module['description'], ENT_QUOTES, 'UTF-8') ?>
-                            </p>
+                            <div class="module-icon" aria-hidden="true"><?= $module['icon'] ?></div>
+                            <h3><?= htmlspecialchars($module['title'], ENT_QUOTES, 'UTF-8') ?></h3>
+                            <p><?= htmlspecialchars($module['description'], ENT_QUOTES, 'UTF-8') ?></p>
                         </article>
                     <?php endforeach; ?>
-
                 </div>
             </div>
-
-            <p class="module-hint">
-                Move your pointer over the cards to pause the animation.
-                The animation also respects your device motion preferences.
-            </p>
-
+            <p class="module-hint">Move your pointer over the cards to pause the animation. The animation also respects
+                your device motion preferences.</p>
         </section>
-
-        <!-- USER ROLES -->
 
         <section class="section roles-section" id="roles">
             <div class="section-container">
-
                 <div class="section-heading reveal">
                     <span class="section-label">Access Control</span>
                     <h2>Designed for Different Hospital Roles</h2>
-                    <p>
-                        Each user class has defined responsibilities and
-                        permissions. Access to information is governed
-                        by the user's authorized role.
-                    </p>
+                    <p>Each user class has defined responsibilities and permissions. Access to information is governed
+                        by the user's authorized role.</p>
                 </div>
 
                 <div class="roles-grid">
-
-                    <article class="role-card reveal">
-                        <span class="role-number">01</span>
-                        <div>
-                            <h3>System Administrator</h3>
-                            <p>
-                                Manages user accounts, access permissions,
-                                system configuration and administrative
-                                accountability.
-                            </p>
-                        </div>
-                    </article>
-
-                    <article class="role-card reveal">
-                        <span class="role-number">02</span>
-                        <div>
-                            <h3>Receptionist / Registrar</h3>
-                            <p>
-                                Handles patient registration, demographic
-                                information, appointments and check-in activities.
-                            </p>
-                        </div>
-                    </article>
-
-                    <article class="role-card reveal">
-                        <span class="role-number">03</span>
-                        <div>
-                            <h3>Doctor</h3>
-                            <p>
-                                Manages authorized clinical documentation,
-                                treatment information and prescriptions
-                                within assigned responsibilities.
-                            </p>
-                        </div>
-                    </article>
-
-                    <article class="role-card reveal">
-                        <span class="role-number">04</span>
-                        <div>
-                            <h3>Nurse</h3>
-                            <p>
-                                Records authorized nursing information,
-                                patient observations, vital signs
-                                and nursing notes.
-                            </p>
-                        </div>
-                    </article>
-
-                    <article class="role-card reveal">
-                        <span class="role-number">05</span>
-                        <div>
-                            <h3>Laboratory Personnel</h3>
-                            <p>
-                                Handles laboratory requests, diagnostic
-                                result entry and applicable result
-                                verification responsibilities.
-                            </p>
-                        </div>
-                    </article>
-
-                    <article class="role-card reveal">
-                        <span class="role-number">06</span>
-                        <div>
-                            <h3>Medical Records Officer</h3>
-                            <p>
-                                Supports medical record retrieval,
-                                organization, maintenance and archiving
-                                without making clinical decisions.
-                            </p>
-                        </div>
-                    </article>
-
+                    <article class="role-card reveal"><span class="role-number">01</span><div><h3>System
+                        Administrator</h3><p>Manages user accounts, access permissions, system configuration and
+                            administrative accountability.</p></div></article>
+                    <article class="role-card reveal"><span class="role-number">02</span><div><h3>Receptionist /
+                        Registrar</h3><p>Handles patient registration, demographic information, appointments and
+                            check-in activities.</p></div></article>
+                    <article class="role-card reveal"><span class="role-number">03</span><div><h3>Doctor</h3><p>Manages
+                        authorized clinical documentation, treatment information and prescriptions within assigned
+                        responsibilities.</p></div></article>
+                    <article class="role-card reveal"><span class="role-number">04</span><div><h3>Nurse</h3><p>Records
+                        authorized nursing information, patient observations, vital signs and nursing
+                        notes.</p></div></article>
+                    <article class="role-card reveal"><span class="role-number">05</span><div><h3>Laboratory
+                        Personnel</h3><p>Handles laboratory requests, diagnostic result entry and applicable result
+                            verification responsibilities.</p></div></article>
+                    <article class="role-card reveal"><span class="role-number">06</span><div><h3>Medical Records
+                        Officer</h3><p>Supports medical record retrieval, organization, maintenance and archiving
+                            without making clinical decisions.</p></div></article>
                 </div>
             </div>
         </section>
-
-        <!-- PRIVACY AND SECURITY -->
 
         <section class="section privacy-section">
             <div class="section-container privacy-grid">
-
                 <div class="reveal">
-                    <span class="section-label" style="color:var(--primary-highlight);">
-                        Healthcare Information Responsibility
-                    </span>
-
-                    <h2>
-                        Every Patient Record Deserves
-                        Responsible Care.
-                    </h2>
-
-                    <p>
-                        Healthcare information is sensitive and must be
-                        handled responsibly. HPMRMS is designed around
-                        controlled access, organized information handling
-                        and accountability.
-                    </p>
-
-                    <p>
-                        The system supports information management.
-                        It does not replace professional medical judgment,
-                        direct patient care or decisions made by qualified
-                        healthcare professionals.
-                    </p>
+                    <span class="section-label" style="color:var(--primary-highlight);">Healthcare Information
+                        Responsibility</span>
+                    <h2>Every Patient Record Deserves Responsible Care.</h2>
+                    <p>Healthcare information is sensitive and must be handled responsibly. HPMRMS is designed around
+                        controlled access, organized information handling and accountability.</p>
                 </div>
 
                 <div class="privacy-list reveal">
-
-                    <div class="privacy-item">
-                        <strong>Confidentiality</strong>
-                        <span>Patient information should only be accessed by authorized personnel.</span>
-                    </div>
-
-                    <div class="privacy-item">
-                        <strong>Accuracy</strong>
-                        <span>Structured and accurate information supports reliable record management.</span>
-                    </div>
-
-                    <div class="privacy-item">
-                        <strong>Accountability</strong>
-                        <span>Responsible user activities and appropriate audit records.</span>
-                    </div>
-
-                    <div class="privacy-item">
-                        <strong>Access Control</strong>
-                        <span>Role-based permissions help restrict access to relevant information.</span>
-                    </div>
-
+                    <div class="privacy-item"><strong>Confidentiality</strong><span>Patient information should only be
+                        accessed by authorized personnel.</span></div>
+                    <div class="privacy-item"><strong>Accuracy</strong><span>Structured and accurate information
+                        supports reliable record management.</span></div>
+                    <div class="privacy-item"><strong>Accountability</strong><span>Responsible user activities and
+                        appropriate audit records.</span></div>
+                    <div class="privacy-item"><strong>Access Control</strong><span>Role-based permissions help restrict
+                        access to relevant information.</span></div>
                 </div>
             </div>
         </section>
-
-        <!-- CALL TO ACTION -->
 
         <section class="cta-section">
             <div class="section-container reveal">
                 <span class="section-label">HPMRMS Secure Portal</span>
-
                 <h2>Organized Information. Coordinated Healthcare.</h2>
-
-                <p>
-                    Authorized hospital personnel can sign in to access
-                    their designated system workspace.
-                </p>
-
-                <a href="#login" class="hero-button primary">
-                    Access Your Account →
-                </a>
+                <p>Authorized hospital personnel can sign in to access their designated system workspace.</p>
+                <a href="#login" class="hero-button primary">Access Your Account &rarr;</a>
             </div>
         </section>
-
     </main>
-
-    <!-- FOOTER -->
 
     <footer class="footer">
         <div class="footer-inner">
-
             <div class="footer-brand">
-                <img src="/HPMRMS/assets/images/bhu-logo.jpg" alt="Bule Hora University logo">
-
+                <img src="/HPMRMS/assets/images/bhu-logo.png"
+                    onerror="this.onerror=null;this.src='/HPMRMS/assets/images/bhu-logo.jpg';"
+                    alt="Bule Hora University logo">
                 <div>
-                    <strong style="font-size:12px;color:white;">
-                        BULE HORA UNIVERSITY
-                    </strong>
-
-                    <p>
-                        Hospital Patient and Medical Record
-                        Management System
-                    </p>
+                    <strong style="font-size:12px;color:#fff;">BULE HORA UNIVERSITY</strong>
+                    <p>Hospital Patient and Medical Record Management System</p>
                 </div>
             </div>
-
-            <p>
-                An academic software engineering project.<br>
-                © <?= date('Y') ?> HPMRMS. All rights reserved.
-            </p>
-
+            <p>An academic software engineering project.<br>&copy; <?= date('Y') ?> HPMRMS. All rights reserved.</p>
         </div>
     </footer>
 
-    <!-- BACK TO TOP -->
-
-    <button class="top-button" id="topButton" aria-label="Back to top">
-        ↑
-    </button>
-
-    <!-- JAVASCRIPT -->
+    <button class="top-button" id="topButton" aria-label="Back to top">&uarr;</button>
 
     <script>
         'use strict';
 
-        // COLOR THEME CHANGER
-
-        const themeButtons = document.querySelectorAll('[data-theme-choice]');
-
-        const allowedThemes = [
-            'green',
-            'blue',
-            'purple',
-            'teal',
-            'maroon',
-            'dark'
-        ];
-
-        const themeColors = {
-            green: '#15803d',
-            blue: '#2563eb',
-            purple: '#7c3aed',
-            teal: '#0f766e',
-            maroon: '#9f1239',
-            dark: '#334155'
+        // Single centralized theme map
+        const HPM_THEMES = {
+            green:  { label: 'Green',     swatch: '#15803d', primary: '#15803d', dark: '#166534', light: '#dcfce7', soft: '#f0fdf4', highlight: '#86efac' },
+            blue:   { label: 'Blue',      swatch: '#2563eb', primary: '#2563eb', dark: '#1e40af', light: '#dbeafe', soft: '#eff6ff', highlight: '#93c5fd' },
+            purple: { label: 'Purple',    swatch: '#7c3aed', primary: '#7c3aed', dark: '#5b21b6', light: '#ede9fe', soft: '#f5f3ff', highlight: '#c4b5fd' },
+            teal:   { label: 'Teal',      swatch: '#0f766e', primary: '#0f766e', dark: '#115e59', light: '#ccfbf1', soft: '#f0fdfa', highlight: '#5eead4' },
+            maroon: { label: 'Maroon',    swatch: '#9f1239', primary: '#9f1239', dark: '#881337', light: '#ffe4e6', soft: '#fff1f2', highlight: '#fda4af' },
+            dark:   { label: 'Dark Navy', swatch: '#334155', primary: '#334155', dark: '#1e293b', light: '#e2e8f0', soft: '#f1f5f9', highlight: '#cbd5e1' }
         };
 
-        function applyTheme(theme) {
+        const themeOptionsContainer = document.getElementById('themeOptions');
 
-            if (!allowedThemes.includes(theme)) {
-                theme = 'teal';
-            }
-
-            document.body.dataset.theme = theme;
-
-            themeButtons.forEach(button => {
-                const selected = button.dataset.themeChoice === theme;
-                button.setAttribute('aria-pressed', String(selected));
+        function buildThemeButtons() {
+            if (!themeOptionsContainer || themeOptionsContainer.childElementCount > 0) return;
+            Object.entries(HPM_THEMES).forEach(([key, cfg]) => {
+                const btn = document.createElement('button');
+                btn.type = 'button';
+                btn.className = 'theme-option';
+                btn.dataset.themeChoice = key;
+                btn.style.background = cfg.swatch;
+                btn.title = cfg.label;
+                btn.setAttribute('aria-label', `${cfg.label} theme`);
+                btn.setAttribute('aria-pressed', 'false');
+                btn.addEventListener('click', () => applyTheme(key));
+                themeOptionsContainer.appendChild(btn);
             });
+        }
+
+        function syncThemeButtons(activeTheme) {
+            if (!themeOptionsContainer) return;
+            themeOptionsContainer.querySelectorAll('[data-theme-choice]').forEach((btn) => {
+                btn.setAttribute('aria-pressed', String(btn.dataset.themeChoice === activeTheme));
+            });
+        }
+
+        function applyTheme(theme) {
+            const key = Object.prototype.hasOwnProperty.call(HPM_THEMES, theme) ? theme : 'teal';
+            const cfg = HPM_THEMES[key];
+            const rootStyle = document.documentElement.style;
+
+            rootStyle.setProperty('--primary', cfg.primary);
+            rootStyle.setProperty('--primary-dark', cfg.dark);
+            rootStyle.setProperty('--primary-light', cfg.light);
+            rootStyle.setProperty('--primary-soft', cfg.soft);
+            rootStyle.setProperty('--primary-highlight', cfg.highlight);
+
+            document.documentElement.dataset.theme = key;
+            document.body.dataset.theme = key;
 
             const themeMeta = document.querySelector('meta[name="theme-color"]');
+            if (themeMeta) themeMeta.setAttribute('content', cfg.primary);
 
-            if (themeMeta) {
-                themeMeta.setAttribute('content', themeColors[theme]);
-            }
+            try { localStorage.setItem('hpmrms-theme', key); } catch (e) {}
+            document.cookie = `hpmrms_theme=${key};path=/;max-age=31536000;SameSite=Lax`;
 
-            try {
-                localStorage.setItem('hpmrms-theme', theme);
-            } catch (error) {
-                // Theme still works for the current page.
-            }
+            buildThemeButtons();
+            syncThemeButtons(key);
         }
 
-        // Restore saved theme
-
-        let savedTheme = 'teal';
-
+        let savedTheme = document.body.dataset.theme || 'teal';
         try {
-            savedTheme = localStorage.getItem('hpmrms-theme') || 'teal';
-        } catch (error) {
-            savedTheme = 'teal';
-        }
-
+            const lsTheme = localStorage.getItem('hpmrms-theme');
+            if (lsTheme && Object.prototype.hasOwnProperty.call(HPM_THEMES, lsTheme)) {
+                savedTheme = lsTheme;
+            }
+        } catch (e) {}
         applyTheme(savedTheme);
-
-        // Select another theme
-
-        themeButtons.forEach(button => {
-            button.addEventListener('click', function () {
-                applyTheme(this.dataset.themeChoice);
-            });
-        });
-
-
-        // PASSWORD VISIBILITY
 
         const passwordInput = document.getElementById('password');
         const togglePassword = document.getElementById('togglePassword');
         const eyeIcon = document.getElementById('eyeIcon');
 
         togglePassword.addEventListener('click', function () {
-
             const hidden = passwordInput.type === 'password';
-
             passwordInput.type = hidden ? 'text' : 'password';
-
-            togglePassword.setAttribute(
-                'aria-label',
-                hidden ? 'Hide password' : 'Show password'
-            );
-
-            togglePassword.setAttribute(
-                'aria-pressed',
-                String(hidden)
-            );
-
-            eyeIcon.textContent = hidden ? '◎' : '◉';
+            togglePassword.setAttribute('aria-label', hidden ? 'Hide password' : 'Show password');
+            togglePassword.setAttribute('aria-pressed', String(hidden));
+            eyeIcon.textContent = hidden ? '\u25CE' : '\u25C9';
         });
-
-
-        // MOBILE NAVIGATION
 
         const menuToggle = document.getElementById('menuToggle');
         const navLinks = document.getElementById('navLinks');
 
         menuToggle.addEventListener('click', function () {
-
             const open = navLinks.classList.toggle('open');
-
             menuToggle.setAttribute('aria-expanded', String(open));
-
-            menuToggle.setAttribute(
-                'aria-label',
-                open ? 'Close navigation' : 'Open navigation'
-            );
-
-            menuToggle.textContent = open ? '✕' : '☰';
+            menuToggle.setAttribute('aria-label', open ? 'Close navigation' : 'Open navigation');
+            menuToggle.textContent = open ? '\u2715' : '\u2630';
         });
 
         navLinks.querySelectorAll('a').forEach(link => {
-
             link.addEventListener('click', function () {
-
                 navLinks.classList.remove('open');
-
                 menuToggle.setAttribute('aria-expanded', 'false');
                 menuToggle.setAttribute('aria-label', 'Open navigation');
-
-                menuToggle.textContent = '☰';
+                menuToggle.textContent = '\u2630';
             });
         });
-
-
-        // CLOSE MOBILE MENU WITH ESCAPE
 
         document.addEventListener('keydown', function (event) {
-
             if (event.key === 'Escape') {
-
                 navLinks.classList.remove('open');
-
                 menuToggle.setAttribute('aria-expanded', 'false');
                 menuToggle.setAttribute('aria-label', 'Open navigation');
-
-                menuToggle.textContent = '☰';
+                menuToggle.textContent = '\u2630';
             }
         });
 
-
-        // SCROLL REVEAL
-
         const revealElements = document.querySelectorAll('.reveal');
-
-        const reduceMotion = window.matchMedia(
-            '(prefers-reduced-motion: reduce)'
-        ).matches;
+        const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
         if (!reduceMotion && 'IntersectionObserver' in window) {
-
-            const observer = new IntersectionObserver((entries, observer) => {
-
+            const observer = new IntersectionObserver((entries, obs) => {
                 entries.forEach(entry => {
-
                     if (entry.isIntersecting) {
-
                         entry.target.classList.add('visible');
-                        observer.unobserve(entry.target);
-
+                        obs.unobserve(entry.target);
                     }
                 });
-
-            }, {
-                threshold: 0.12
-            });
-
-            revealElements.forEach(element => {
-                observer.observe(element);
-            });
-
+            }, { threshold: 0.12 });
+            revealElements.forEach(el => observer.observe(el));
         } else {
-
-            revealElements.forEach(element => {
-                element.classList.add('visible');
-            });
+            revealElements.forEach(el => el.classList.add('visible'));
         }
 
-
-        // BACK TO TOP
-
         const topButton = document.getElementById('topButton');
-
         window.addEventListener('scroll', function () {
-
-            if (window.scrollY > 450) {
-                topButton.classList.add('show');
-            } else {
-                topButton.classList.remove('show');
-            }
-
+            topButton.classList.toggle('show', window.scrollY > 450);
         }, { passive: true });
 
         topButton.addEventListener('click', function () {
-
-            window.scrollTo({
-                top: 0,
-                behavior: reduceMotion ? 'auto' : 'smooth'
-            });
+            window.scrollTo({ top: 0, behavior: reduceMotion ? 'auto' : 'smooth' });
         });
-
-
-        // PAUSE MOVING MODULES WHEN TAB IS HIDDEN
 
         document.addEventListener('visibilitychange', function () {
-
             const track = document.querySelector('.module-track');
-
-            if (!track) return;
-
-            track.style.animationPlayState =
-                document.hidden ? 'paused' : '';
+            if (track) track.style.animationPlayState = document.hidden ? 'paused' : '';
         });
-
     </script>
-
 </body>
 
 </html>

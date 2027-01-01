@@ -5,28 +5,54 @@ require_once __DIR__ . '/../config.php';
 
 // Process logout only after explicit POST confirmation.
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-	verify_csrf_or_die();
+	if (function_exists('verify_csrf_or_die')) {
+		verify_csrf_or_die();
+	}
+
+	if (session_status() !== PHP_SESSION_ACTIVE && !headers_sent()) {
+		@session_start();
+	}
+
+	if (function_exists('audit_log') && function_exists('db')) {
+		try {
+			$pdo = db();
+			$userId = isset($_SESSION['user_id']) ? (string) $_SESSION['user_id'] : null;
+			if ($pdo instanceof PDO) {
+				audit_log($pdo, 'USER_LOGOUT', 'users', $userId, null, ['logged_out' => true]);
+			}
+		} catch (Throwable $e) {
+			// Ignore audit log errors during logout.
+		}
+	}
 
 	// Clear session data.
 	$_SESSION = [];
 
 	// Expire the session cookie.
 	if (ini_get('session.use_cookies')) {
+		$sessionName = session_name();
 		$params = session_get_cookie_params();
 
-		setcookie(session_name(), '', [
-			'expires' => time() - 42000,
-			'path' => $params['path'],
-			'domain' => $params['domain'],
-			'secure' => $params['secure'],
-			'httponly' => $params['httponly'],
-			'samesite' => $params['samesite'] ?? 'Lax',
-		]);
+		if ($sessionName !== '') {
+			setcookie($sessionName, '', [
+				'expires' => time() - 42000,
+				'path' => $params['path'] ?: '/',
+				'domain' => $params['domain'] ?: '',
+				'secure' => (bool) ($params['secure'] ?? false),
+				'httponly' => (bool) ($params['httponly'] ?? true),
+				'samesite' => $params['samesite'] ?? 'Lax',
+			]);
+		}
 	}
 
 	// Destroy server-side session.
-	session_destroy();
+	if (session_status() === PHP_SESSION_ACTIVE) {
+		session_unset();
+		session_destroy();
+	}
 
+	header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
+	header('Pragma: no-cache');
 	header('Location: /HPMRMS/auth/login.php?logged_out=1', true, 303);
 	exit;
 }
@@ -39,7 +65,7 @@ if ($_SERVER['REQUEST_METHOD'] !== 'GET') {
 }
 
 // Generate CSRF token for the confirmation form.
-$csrfToken = csrf_token();
+$csrfToken = function_exists('csrf_token') ? (string) csrf_token() : '';
 ?>
 <!DOCTYPE html>
 <html lang="en" data-theme="ocean">
@@ -99,12 +125,23 @@ $csrfToken = csrf_token();
 			padding: 0;
 		}
 
+		.visually-hidden {
+			position: absolute;
+			width: 1px;
+			height: 1px;
+			padding: 0;
+			margin: -1px;
+			overflow: hidden;
+			clip: rect(0, 0, 0, 0);
+			white-space: nowrap;
+			border: 0;
+		}
+
 		body {
 			min-height: 100vh;
 			font-family: 'DM Sans', sans-serif;
 			color: var(--ink);
-			background:
-				radial-gradient(circle at 10% 10%, var(--primary-light), transparent 35%),
+			background: radial-gradient(circle at 10% 10%, var(--primary-light), transparent 35%),
 				radial-gradient(circle at 90% 90%, var(--primary-light), transparent 35%),
 				var(--page-bg);
 			display: flex;
@@ -173,6 +210,11 @@ $csrfToken = csrf_token();
 			font: inherit;
 			font-size: 13px;
 			cursor: pointer;
+			transition: border-color .2s ease, box-shadow .2s ease;
+		}
+
+		.theme-select:hover {
+			border-color: var(--primary);
 		}
 
 		.nav-link {
@@ -186,6 +228,7 @@ $csrfToken = csrf_token();
 
 		.nav-link:hover {
 			background: var(--primary-light);
+			transform: translateY(-1px);
 		}
 
 		main {
@@ -205,6 +248,13 @@ $csrfToken = csrf_token();
 			box-shadow: var(--shadow);
 			text-align: center;
 			animation: appear .5s ease both;
+			transition: transform .25s cubic-bezier(.22, 1, .36, 1), box-shadow .25s cubic-bezier(.22, 1, .36, 1);
+		}
+
+		.logout-card:hover,
+		.logout-card:focus-within {
+			transform: translate3d(0, -4px, 0);
+			box-shadow: 0 30px 80px rgba(15, 23, 42, .14);
 		}
 
 		@keyframes appear {
@@ -228,6 +278,11 @@ $csrfToken = csrf_token();
 			border-radius: 26px;
 			color: var(--danger);
 			background: var(--danger-bg);
+			transition: transform .22s ease;
+		}
+
+		.logout-card:hover .icon-wrap {
+			transform: scale(1.04);
 		}
 
 		.icon-wrap svg {
@@ -295,7 +350,12 @@ $csrfToken = csrf_token();
 			gap: 12px;
 		}
 
+		.actions form {
+			display: flex;
+		}
+
 		.btn {
+			width: 100%;
 			min-height: 49px;
 			padding: 13px 16px;
 			display: inline-flex;
@@ -313,6 +373,10 @@ $csrfToken = csrf_token();
 
 		.btn:hover {
 			transform: translateY(-2px);
+		}
+
+		.btn:active {
+			transform: translateY(0) scale(0.98);
 		}
 
 		.btn-primary {
@@ -405,7 +469,6 @@ $csrfToken = csrf_token();
 		}
 
 		@media (prefers-reduced-motion: reduce) {
-
 			*,
 			*::before,
 			*::after {
@@ -510,7 +573,7 @@ $csrfToken = csrf_token();
 			<strong>HPMRMS</strong> &copy; <?= date('Y') ?>.
 			Hospital Patient and Medical Record Management System.
 		</p>
-		<p style="margin-top:5px;">Secure access • Responsible information management</p>
+		<p style="margin-top:5px;">Secure access &bull; Responsible information management</p>
 	</footer>
 
 	<script>
@@ -524,7 +587,9 @@ $csrfToken = csrf_token();
 			}
 
 			document.documentElement.dataset.theme = theme;
-			themeSelect.value = theme;
+			if (themeSelect) {
+				themeSelect.value = theme;
+			}
 
 			try {
 				localStorage.setItem('hpmrms-theme', theme);
@@ -543,9 +608,11 @@ $csrfToken = csrf_token();
 
 		applyTheme(savedTheme);
 
-		themeSelect.addEventListener('change', function () {
-			applyTheme(this.value);
-		});
+		if (themeSelect) {
+			themeSelect.addEventListener('change', function () {
+				applyTheme(this.value);
+			});
+		}
 
 		// Confirm before submitting logout.
 		function confirmLogout() {

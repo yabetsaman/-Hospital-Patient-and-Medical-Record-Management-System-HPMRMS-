@@ -1,48 +1,70 @@
 <?php
+declare(strict_types=1);
+
 require_once __DIR__ . '/database.php';
 
-$user = current_user();
-$isLoggedIn = is_logged_in();
+$user = function_exists('current_user') ? current_user() : null;
+$isLoggedIn = function_exists('is_logged_in') ? is_logged_in() : ($user !== null);
 
-$isAdmin = has_role(ROLE_ADMIN);
-$isDoctor = has_role(ROLE_DOCTOR);
-$isNurse = has_role(ROLE_NURSE);
-$isLab = has_role(ROLE_LAB);
-$isMro = has_role(ROLE_MRO);
-$isReceptionist = has_role(ROLE_RECEPTIONIST);
-$isLegacyStaff = has_role(ROLE_STAFF);
+$roleCheck = static function (string $roleConst): bool {
+	return function_exists('has_role') && defined($roleConst) ? has_role((string) constant($roleConst)) : false;
+};
 
-$base = rtrim(dirname($_SERVER['SCRIPT_NAME']), '/\\');
-if ($base === '/' || $base === '\\') {
+$isAdmin = $roleCheck('ROLE_ADMIN');
+$isDoctor = $roleCheck('ROLE_DOCTOR');
+$isNurse = $roleCheck('ROLE_NURSE');
+$isLab = $roleCheck('ROLE_LAB');
+$isMro = $roleCheck('ROLE_MRO');
+$isReceptionist = $roleCheck('ROLE_RECEPTIONIST');
+$isLegacyStaff = $roleCheck('ROLE_STAFF');
+
+$base = rtrim(dirname((string) ($_SERVER['SCRIPT_NAME'] ?? '')), '/\\');
+if ($base === '/' || $base === '\\' || $base === '.') {
 	$base = '';
 }
 
-function h($value): string
+function h(mixed $value): string
 {
-	return htmlspecialchars((string) $value, ENT_QUOTES, 'UTF-8');
+	return htmlspecialchars((string) ($value ?? ''), ENT_QUOTES, 'UTF-8');
 }
 
-$displayName = $user['full_name']
-	?? $user['name']
-	?? $user['username']
-	?? 'User';
+$displayName = (string) (
+	$user['full_name']
+		?? $user['name']
+		?? $user['username']
+		?? 'User'
+);
+
+$avatarInitial = function_exists('mb_substr')
+	? mb_strtoupper(mb_substr($displayName, 0, 1, 'UTF-8'), 'UTF-8')
+	: strtoupper(substr($displayName, 0, 1));
+if ($avatarInitial === '') {
+	$avatarInitial = 'U';
+}
 
 $roleLabels = [];
 
-if ($isAdmin)
+if ($isAdmin) {
 	$roleLabels[] = 'System Administrator';
-if ($isDoctor)
+}
+if ($isDoctor) {
 	$roleLabels[] = 'Doctor';
-if ($isNurse)
+}
+if ($isNurse) {
 	$roleLabels[] = 'Nurse';
-if ($isLab)
+}
+if ($isLab) {
 	$roleLabels[] = 'Laboratory Personnel';
-if ($isMro)
+}
+if ($isMro) {
 	$roleLabels[] = 'Medical Records Officer';
-if ($isReceptionist)
+}
+if ($isReceptionist) {
 	$roleLabels[] = 'Receptionist';
-if ($isLegacyStaff)
+}
+if ($isLegacyStaff) {
 	$roleLabels[] = 'Staff';
+}
 
 $roleText = $roleLabels ? implode(' / ', $roleLabels) : 'Hospital User';
 
@@ -61,7 +83,7 @@ if ($isAdmin || $isReceptionist || $isMro || $isNurse || $isLegacyStaff) {
 		'title' => 'Patients',
 		'description' => 'Patient registration and records',
 		'icon' => 'users',
-		'url' => '/dashboard/manage-patients.php'
+		'url' => '/dashboard/manage-patients.php',
 	];
 }
 
@@ -70,7 +92,7 @@ if ($isAdmin || $isDoctor || $isNurse || $isReceptionist || $isLegacyStaff) {
 		'title' => 'Appointments',
 		'description' => 'Manage patient appointments',
 		'icon' => 'calendar',
-		'url' => '/dashboard/manage-appointments.php'
+		'url' => '/dashboard/manage-appointments.php',
 	];
 }
 
@@ -79,14 +101,14 @@ if ($isAdmin) {
 		'title' => 'Doctors',
 		'description' => 'Doctor profiles and departments',
 		'icon' => 'stethoscope',
-		'url' => '/dashboard/manage-doctors.php'
+		'url' => '/dashboard/manage-doctors.php',
 	];
 
 	$navItems[] = [
 		'title' => 'Departments',
 		'description' => 'Hospital departments',
 		'icon' => 'building',
-		'url' => '/dashboard/manage-departments.php'
+		'url' => '/dashboard/manage-departments.php',
 	];
 }
 
@@ -95,7 +117,7 @@ if ($isAdmin || $isDoctor || $isNurse || $isLegacyStaff) {
 		'title' => 'Treatments',
 		'description' => 'Clinical treatment records',
 		'icon' => 'clipboard',
-		'url' => '/dashboard/manage-treatments.php'
+		'url' => '/dashboard/manage-treatments.php',
 	];
 }
 
@@ -104,7 +126,7 @@ if ($isAdmin || $isDoctor || $isLegacyStaff) {
 		'title' => 'Prescriptions',
 		'description' => 'Medication prescriptions',
 		'icon' => 'pill',
-		'url' => '/dashboard/manage-prescriptions.php'
+		'url' => '/dashboard/manage-prescriptions.php',
 	];
 }
 
@@ -113,7 +135,7 @@ if ($isAdmin || $isDoctor) {
 		'title' => 'Medications',
 		'description' => 'Medication inventory',
 		'icon' => 'package',
-		'url' => '/dashboard/manage-medications.php'
+		'url' => '/dashboard/manage-medications.php',
 	];
 }
 
@@ -122,7 +144,7 @@ if ($isAdmin || $isNurse || $isReceptionist || $isLegacyStaff) {
 		'title' => 'Rooms & Admissions',
 		'description' => 'Room and admission management',
 		'icon' => 'bed',
-		'url' => '/dashboard/manage-rooms.php'
+		'url' => '/dashboard/manage-rooms.php',
 	];
 }
 
@@ -131,7 +153,7 @@ if ($isAdmin) {
 		'title' => 'User Management',
 		'description' => 'Accounts and access management',
 		'icon' => 'shield',
-		'url' => '/dashboard/manage-users.php'
+		'url' => '/dashboard/manage-users.php',
 	];
 }
 
@@ -139,13 +161,13 @@ $navItems[] = [
 	'title' => 'Dashboard',
 	'description' => 'System overview',
 	'icon' => 'layout',
-	'url' => '/dashboard/index.php'
+	'url' => '/dashboard/index.php',
 ];
 
 $heroImage = $base . '/assets/images/health.png';
 $loginUrl = $base . '/auth/login.php';
 $logoutUrl = $base . '/auth/logout.php';
-
+$csrfToken = function_exists('csrf_token') ? (string) csrf_token() : '';
 ?>
 <!DOCTYPE html>
 <html lang="en">
@@ -157,7 +179,6 @@ $logoutUrl = $base . '/auth/logout.php';
 	<title>HPMRMS | Hospital Management System</title>
 
 	<meta name="description" content="Hospital Patient and Medical Record Management System">
-
 	<meta name="theme-color" content="#071b35">
 
 	<link rel="preconnect" href="https://fonts.googleapis.com">
@@ -213,6 +234,12 @@ $logoutUrl = $base . '/auth/logout.php';
 
 		button {
 			cursor: pointer;
+		}
+
+		a:focus-visible,
+		button:focus-visible {
+			outline: 3px solid #43d9c6;
+			outline-offset: 3px;
 		}
 
 		.container {
@@ -307,6 +334,10 @@ $logoutUrl = $base . '/auth/logout.php';
 			transition: .25s ease;
 		}
 
+		.btn:active {
+			transform: scale(0.98);
+		}
+
 		.btn-primary {
 			color: white;
 			background: linear-gradient(135deg, #16bca9, #078f99);
@@ -346,8 +377,7 @@ $logoutUrl = $base . '/auth/logout.php';
 			display: flex;
 			align-items: center;
 			color: white;
-			background:
-				radial-gradient(circle at 8% 15%, rgba(19, 184, 166, .22), transparent 30%),
+			background: radial-gradient(circle at 8% 15%, rgba(19, 184, 166, .22), transparent 30%),
 				linear-gradient(115deg, #06172e 0%, #0b294b 55%, #07566a 100%);
 			overflow: hidden;
 		}
@@ -361,8 +391,7 @@ $logoutUrl = $base . '/auth/logout.php';
 			top: -300px;
 			border: 1px solid rgba(255, 255, 255, .09);
 			border-radius: 50%;
-			box-shadow:
-				0 0 0 55px rgba(255, 255, 255, .025),
+			box-shadow: 0 0 0 55px rgba(255, 255, 255, .025),
 				0 0 0 110px rgba(255, 255, 255, .02);
 		}
 
@@ -620,7 +649,8 @@ $logoutUrl = $base . '/auth/logout.php';
 			transition: .3s ease;
 		}
 
-		.feature-card:hover {
+		.feature-card:hover,
+		.feature-card:focus-within {
 			transform: translateY(-7px);
 			box-shadow: var(--shadow);
 			border-color: rgba(19, 184, 166, .35);
@@ -828,7 +858,8 @@ $logoutUrl = $base . '/auth/logout.php';
 			transition: .3s ease;
 		}
 
-		.module-card:hover {
+		.module-card:hover,
+		.module-card:focus-visible {
 			transform: translateY(-5px);
 			border-color: rgba(19, 184, 166, .5);
 			box-shadow: var(--shadow);
@@ -878,10 +909,15 @@ $logoutUrl = $base . '/auth/logout.php';
 			padding: 11px 15px;
 			font-size: 12px;
 			font-weight: 700;
+			transition: .2s ease;
 		}
 
 		.logout-button:hover {
 			background: rgba(255, 255, 255, .17);
+		}
+
+		.logout-button:active {
+			transform: scale(0.98);
 		}
 
 		/* ANIMATIONS */
@@ -909,7 +945,6 @@ $logoutUrl = $base . '/auth/logout.php';
 		}
 
 		@keyframes float {
-
 			0%,
 			100% {
 				transform: translateY(0);
@@ -1084,7 +1119,6 @@ $logoutUrl = $base . '/auth/logout.php';
 		}
 
 		@media (prefers-reduced-motion: reduce) {
-
 			*,
 			*::before,
 			*::after {
@@ -1106,7 +1140,7 @@ $logoutUrl = $base . '/auth/logout.php';
 			<div class="container nav-inner">
 
 				<a href="<?= h($base) ?>/" class="brand">
-					<div class="brand-icon">
+					<div class="brand-icon" aria-hidden="true">
 						<i data-lucide="heart-pulse"></i>
 					</div>
 
@@ -1116,7 +1150,7 @@ $logoutUrl = $base . '/auth/logout.php';
 					</div>
 				</a>
 
-				<nav class="nav-links">
+				<nav class="nav-links" aria-label="Primary navigation">
 					<a href="#home">Home</a>
 					<a href="#features">Features</a>
 					<a href="#about">About</a>
@@ -1125,7 +1159,7 @@ $logoutUrl = $base . '/auth/logout.php';
 				<div class="nav-actions">
 					<a href="<?= h($loginUrl) ?>" class="btn btn-primary">
 						Sign In
-						<i data-lucide="arrow-up-right" width="16"></i>
+						<i data-lucide="arrow-up-right" width="16" aria-hidden="true"></i>
 					</a>
 				</div>
 
@@ -1141,7 +1175,7 @@ $logoutUrl = $base . '/auth/logout.php';
 					<div class="hero-copy">
 
 						<div class="eyebrow">
-							<span></span>
+							<span aria-hidden="true"></span>
 							SMARTER HEALTHCARE MANAGEMENT
 						</div>
 
@@ -1161,7 +1195,7 @@ $logoutUrl = $base . '/auth/logout.php';
 
 							<a href="<?= h($loginUrl) ?>" class="btn btn-primary">
 								Access Your Workspace
-								<i data-lucide="arrow-right" width="17"></i>
+								<i data-lucide="arrow-right" width="17" aria-hidden="true"></i>
 							</a>
 
 							<a href="#features" class="btn btn-outline">
@@ -1171,8 +1205,8 @@ $logoutUrl = $base . '/auth/logout.php';
 						</div>
 
 						<div class="hero-note">
-							<i data-lucide="shield-check"></i>
-							Role-based access · Organized records · Unified workflow
+							<i data-lucide="shield-check" aria-hidden="true"></i>
+							Role-based access &middot; Organized records &middot; Unified workflow
 						</div>
 
 					</div>
@@ -1189,7 +1223,7 @@ $logoutUrl = $base . '/auth/logout.php';
 						</div>
 
 						<div class="floating-card one">
-							<div class="floating-icon">
+							<div class="floating-icon" aria-hidden="true">
 								<i data-lucide="heart-pulse"></i>
 							</div>
 							<div>
@@ -1199,7 +1233,7 @@ $logoutUrl = $base . '/auth/logout.php';
 						</div>
 
 						<div class="floating-card two">
-							<div class="floating-icon">
+							<div class="floating-icon" aria-hidden="true">
 								<i data-lucide="shield-check"></i>
 							</div>
 							<div>
@@ -1214,11 +1248,11 @@ $logoutUrl = $base . '/auth/logout.php';
 
 			</section>
 
-			<section class="trust-strip">
+			<section class="trust-strip" aria-label="Core capabilities">
 				<div class="container trust-inner">
 
 					<div class="trust-item">
-						<i data-lucide="users"></i>
+						<i data-lucide="users" aria-hidden="true"></i>
 						<div>
 							<strong>Patient Management</strong>
 							<small>Organized patient information</small>
@@ -1226,7 +1260,7 @@ $logoutUrl = $base . '/auth/logout.php';
 					</div>
 
 					<div class="trust-item">
-						<i data-lucide="calendar-check"></i>
+						<i data-lucide="calendar-check" aria-hidden="true"></i>
 						<div>
 							<strong>Appointment Management</strong>
 							<small>Coordinated hospital schedules</small>
@@ -1234,7 +1268,7 @@ $logoutUrl = $base . '/auth/logout.php';
 					</div>
 
 					<div class="trust-item">
-						<i data-lucide="lock-keyhole"></i>
+						<i data-lucide="lock-keyhole" aria-hidden="true"></i>
 						<div>
 							<strong>Role-based Access</strong>
 							<small>Access based on user responsibilities</small>
@@ -1263,7 +1297,7 @@ $logoutUrl = $base . '/auth/logout.php';
 					<div class="feature-grid">
 
 						<article class="feature-card">
-							<div class="feature-icon">
+							<div class="feature-icon" aria-hidden="true">
 								<i data-lucide="users"></i>
 							</div>
 							<h3>Patient Records</h3>
@@ -1274,7 +1308,7 @@ $logoutUrl = $base . '/auth/logout.php';
 						</article>
 
 						<article class="feature-card">
-							<div class="feature-icon">
+							<div class="feature-icon" aria-hidden="true">
 								<i data-lucide="calendar-days"></i>
 							</div>
 							<h3>Appointments</h3>
@@ -1285,7 +1319,7 @@ $logoutUrl = $base . '/auth/logout.php';
 						</article>
 
 						<article class="feature-card">
-							<div class="feature-icon">
+							<div class="feature-icon" aria-hidden="true">
 								<i data-lucide="stethoscope"></i>
 							</div>
 							<h3>Clinical Management</h3>
@@ -1296,7 +1330,7 @@ $logoutUrl = $base . '/auth/logout.php';
 						</article>
 
 						<article class="feature-card">
-							<div class="feature-icon">
+							<div class="feature-icon" aria-hidden="true">
 								<i data-lucide="pill"></i>
 							</div>
 							<h3>Prescription Management</h3>
@@ -1307,10 +1341,10 @@ $logoutUrl = $base . '/auth/logout.php';
 						</article>
 
 						<article class="feature-card">
-							<div class="feature-icon">
+							<div class="feature-icon" aria-hidden="true">
 								<i data-lucide="bed-double"></i>
 							</div>
-							<h3>Rooms & Admissions</h3>
+							<h3>Rooms &amp; Admissions</h3>
 							<p>
 								Manage room information and patient admission
 								workflows.
@@ -1318,7 +1352,7 @@ $logoutUrl = $base . '/auth/logout.php';
 						</article>
 
 						<article class="feature-card">
-							<div class="feature-icon">
+							<div class="feature-icon" aria-hidden="true">
 								<i data-lucide="shield-check"></i>
 							</div>
 							<h3>Access Management</h3>
@@ -1349,7 +1383,7 @@ $logoutUrl = $base . '/auth/logout.php';
 
 						<a href="<?= h($loginUrl) ?>" class="btn btn-white">
 							Sign In to HPMRMS
-							<i data-lucide="arrow-right" width="17"></i>
+							<i data-lucide="arrow-right" width="17" aria-hidden="true"></i>
 						</a>
 
 					</div>
@@ -1366,7 +1400,7 @@ $logoutUrl = $base . '/auth/logout.php';
 					<strong>HPMRMS</strong><br>
 					Hospital Patient and Medical Record Management System
 					<br>
-					© <?= date('Y') ?> HPMRMS. All rights reserved.
+					&copy; <?= date('Y') ?> HPMRMS. All rights reserved.
 				</p>
 
 				<div class="footer-links">
@@ -1388,7 +1422,7 @@ $logoutUrl = $base . '/auth/logout.php';
 				<div class="container dashboard-top-inner">
 
 					<a href="<?= h($base) ?>/" class="brand">
-						<div class="brand-icon">
+						<div class="brand-icon" aria-hidden="true">
 							<i data-lucide="heart-pulse"></i>
 						</div>
 
@@ -1400,8 +1434,8 @@ $logoutUrl = $base . '/auth/logout.php';
 
 					<div class="user-area">
 
-						<div class="avatar">
-							<?= h(strtoupper(substr((string) $displayName, 0, 1))) ?>
+						<div class="avatar" aria-hidden="true">
+		<?= h($avatarInitial) ?>
 						</div>
 
 						<div>
@@ -1411,10 +1445,10 @@ $logoutUrl = $base . '/auth/logout.php';
 
 						<form class="logout-form" method="POST" action="<?= h($logoutUrl) ?>">
 
-							<input type="hidden" name="csrf_token" value="<?= h(csrf_token()) ?>">
+							<input type="hidden" name="csrf_token" value="<?= h($csrfToken) ?>">
 
 							<button class="logout-button" type="submit">
-								<i data-lucide="log-out" width="14" style="vertical-align:middle"></i>
+								<i data-lucide="log-out" width="14" style="vertical-align:middle" aria-hidden="true"></i>
 								Sign Out
 							</button>
 
@@ -1446,57 +1480,57 @@ $logoutUrl = $base . '/auth/logout.php';
 
 						<div>
 							<span class="eyebrow" style="color:#078f83;background:#e5faf6;border-color:#c7eee8">
-								<span style="background:#13b8a6"></span>
+								<span style="background:#13b8a6" aria-hidden="true"></span>
 								AUTHENTICATED SESSION
 							</span>
 						</div>
 
 					</div>
 
-					<?php if (function_exists('render_flash')): ?>
-						<?php render_flash(); ?>
-					<?php endif; ?>
+		<?php if (function_exists('render_flash')): ?>
+			<?php render_flash(); ?>
+		<?php endif; ?>
 
-					<?php if (!empty($navItems)): ?>
+		<?php if (!empty($navItems)): ?>
 
-						<div class="module-grid">
+			<div class="module-grid">
 
-							<?php foreach ($navItems as $item): ?>
+			<?php foreach ($navItems as $item): ?>
 
-								<a class="module-card" href="<?= h($base . $item['url']) ?>">
+				<a class="module-card" href="<?= h($base . $item['url']) ?>">
 
-									<div class="feature-icon">
-										<i data-lucide="<?= h($item['icon']) ?>"></i>
-									</div>
+					<div class="feature-icon" aria-hidden="true">
+						<i data-lucide="<?= h($item['icon']) ?>"></i>
+					</div>
 
-									<h3><?= h($item['title']) ?></h3>
+					<h3><?= h($item['title']) ?></h3>
 
-									<p><?= h($item['description']) ?></p>
+					<p><?= h($item['description']) ?></p>
 
-									<i class="module-arrow" data-lucide="arrow-up-right" width="18"></i>
+					<i class="module-arrow" data-lucide="arrow-up-right" width="18" aria-hidden="true"></i>
 
-								</a>
+				</a>
 
-							<?php endforeach; ?>
+			<?php endforeach; ?>
 
-						</div>
+			</div>
 
-					<?php else: ?>
+		<?php else: ?>
 
-						<div class="empty-state">
-							<i data-lucide="lock" width="30" style="margin-bottom:15px"></i>
+			<div class="empty-state">
+				<i data-lucide="lock" width="30" style="margin-bottom:15px" aria-hidden="true"></i>
 
-							<h3 style="color:#14243a;margin-bottom:8px">
-								No modules assigned
-							</h3>
+				<h3 style="color:#14243a;margin-bottom:8px">
+					No modules assigned
+				</h3>
 
-							<p>
-								Your account currently has no visible modules.
-								Contact the system administrator.
-							</p>
-						</div>
+				<p>
+					Your account currently has no visible modules.
+					Contact the system administrator.
+				</p>
+			</div>
 
-					<?php endif; ?>
+		<?php endif; ?>
 
 				</div>
 
@@ -1508,10 +1542,10 @@ $logoutUrl = $base . '/auth/logout.php';
 						<strong>HPMRMS</strong><br>
 						Hospital Patient and Medical Record Management System
 						<br>
-						© <?= date('Y') ?> HPMRMS
+						&copy; <?= date('Y') ?> HPMRMS
 					</p>
 
-					<p>Secure · Organized · Role-based</p>
+					<p>Secure &middot; Organized &middot; Role-based</p>
 				</div>
 			</footer>
 
@@ -1520,8 +1554,8 @@ $logoutUrl = $base . '/auth/logout.php';
 	<?php endif; ?>
 
 	<script>
-		if (window.lucide) {
-			lucide.createIcons();
+		if (window.lucide && typeof window.lucide.createIcons === 'function') {
+			window.lucide.createIcons();
 		}
 	</script>
 
