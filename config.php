@@ -1,4 +1,5 @@
 ﻿<?php
+
 define('DB_HOST', getenv('HMS_DB_HOST') ?: '127.0.0.1');
 define('DB_NAME', getenv('HMS_DB_NAME') ?: 'hospital_management');
 define('DB_USER', getenv('HMS_DB_USER') ?: 'root');
@@ -8,6 +9,23 @@ define('BASE_PATH', __DIR__);
 define('BASE_URL', getenv('HMS_BASE_URL') ?: '/HPMRMS');
 
 if (session_status() === PHP_SESSION_NONE && !headers_sent()) {
+	$isHttps = (
+		(!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')
+			|| (isset($_SERVER['SERVER_PORT']) && (int) $_SERVER['SERVER_PORT'] === 443)
+	);
+
+	@ini_set('session.use_strict_mode', '1');
+	@ini_set('session.cookie_httponly', '1');
+
+	session_set_cookie_params([
+		'lifetime' => 0,
+		'path' => '/',
+		'domain' => '',
+		'secure' => $isHttps,
+		'httponly' => true,
+		'samesite' => 'Lax',
+	]);
+
 	session_start();
 }
 
@@ -50,9 +68,9 @@ if (!defined('ALL_ROLES')) {
 }
 
 // Load central RBAC helper from config/rbac.php
-if (file_exists(__DIR__ . '/config/rbac.php')) {
+if (is_file(__DIR__ . '/config/rbac.php')) {
 	require_once __DIR__ . '/config/rbac.php';
-} elseif (file_exists(__DIR__ . '/rbac.php')) {
+} elseif (is_file(__DIR__ . '/rbac.php')) {
 	require_once __DIR__ . '/rbac.php';
 }
 
@@ -68,7 +86,9 @@ if (!function_exists('is_logged_in')) {
 if (!function_exists('current_user')) {
 	function current_user(): ?array
 	{
-		return $_SESSION['user'] ?? null;
+		return isset($_SESSION['user']) && is_array($_SESSION['user'])
+			? $_SESSION['user']
+			: null;
 	}
 }
 
@@ -165,24 +185,35 @@ if (!function_exists('require_any_role')) {
 if (!function_exists('redirect')) {
 	function redirect(string $path): void
 	{
-		$isAbsoluteUrl = (stripos($path, 'http://') === 0) || (stripos($path, 'https://') === 0);
-		if ($isAbsoluteUrl || (substr($path, 0, 1) === '/')) {
-			header('Location: ' . $path);
+		$cleanPath = str_replace(["\r", "\n"], '', trim($path));
+		if ($cleanPath === '') {
+			$cleanPath = '/';
+		}
+
+		$isAbsoluteUrl = (stripos($cleanPath, 'http://') === 0) || (stripos($cleanPath, 'https://') === 0);
+		if ($isAbsoluteUrl || (substr($cleanPath, 0, 1) === '/')) {
+			if (!headers_sent()) {
+				header('Location: ' . $cleanPath, true, 302);
+			}
 			exit;
 		}
-		if (strpos($path, './') === 0 || strpos($path, '../') === 0) {
-			header('Location: ' . $path);
+		if (strpos($cleanPath, './') === 0 || strpos($cleanPath, '../') === 0) {
+			if (!headers_sent()) {
+				header('Location: ' . $cleanPath, true, 302);
+			}
 			exit;
 		}
 		$base = defined('BASE_URL') ? (string) BASE_URL : '';
-		if ($base && $base !== '/') {
+		if ($base !== '' && $base !== '/') {
 			$base = rtrim($base, '/') . '/';
-			$url = $base . ltrim($path, '/');
+			$url = $base . ltrim($cleanPath, '/');
 		} else {
-			$dir = rtrim(dirname($_SERVER['PHP_SELF'] ?? '/'), '/\\') . '/';
-			$url = $dir . ltrim($path, '/');
+			$dir = rtrim(dirname((string) ($_SERVER['PHP_SELF'] ?? '/')), '/\\') . '/';
+			$url = $dir . ltrim($cleanPath, '/');
 		}
-		header('Location: ' . $url);
+		if (!headers_sent()) {
+			header('Location: ' . $url, true, 302);
+		}
 		exit;
 	}
 }
@@ -190,7 +221,7 @@ if (!function_exists('redirect')) {
 if (!function_exists('csrf_token')) {
 	function csrf_token(): string
 	{
-		if (empty($_SESSION['csrf_token'])) {
+		if (empty($_SESSION['csrf_token']) || !is_string($_SESSION['csrf_token'])) {
 			$_SESSION['csrf_token'] = bin2hex(random_bytes(32));
 		}
 		return $_SESSION['csrf_token'];
@@ -201,7 +232,14 @@ if (!function_exists('verify_csrf_or_die')) {
 	function verify_csrf_or_die(): void
 	{
 		$token = $_POST['csrf_token'] ?? '';
-		if (!is_string($token) || $token === '' || !hash_equals($_SESSION['csrf_token'] ?? '', $token)) {
+		$sessionToken = $_SESSION['csrf_token'] ?? '';
+		if (
+			!is_string($token)
+			|| !is_string($sessionToken)
+			|| $token === ''
+			|| $sessionToken === ''
+			|| !hash_equals($sessionToken, $token)
+		) {
 			http_response_code(400);
 			echo 'Invalid CSRF token';
 			exit;
@@ -212,6 +250,9 @@ if (!function_exists('verify_csrf_or_die')) {
 if (!function_exists('flash_add')) {
 	function flash_add(string $type, string $message): void
 	{
+		if (!isset($_SESSION['flash']) || !is_array($_SESSION['flash'])) {
+			$_SESSION['flash'] = [];
+		}
 		$_SESSION['flash'][] = ['type' => $type, 'message' => $message];
 	}
 }
@@ -219,7 +260,7 @@ if (!function_exists('flash_add')) {
 if (!function_exists('flash_consume')) {
 	function flash_consume(): array
 	{
-		$msgs = $_SESSION['flash'] ?? [];
+		$msgs = isset($_SESSION['flash']) && is_array($_SESSION['flash']) ? $_SESSION['flash'] : [];
 		unset($_SESSION['flash']);
 		return $msgs;
 	}
@@ -234,11 +275,16 @@ if (!function_exists('render_flash')) {
 		}
 		echo '<div class="space-y-2 my-3">';
 		foreach ($msgs as $m) {
-			$isErr = (($m['type'] ?? '') === 'error');
-			$cls = $isErr
-				? 'border border-red-200 bg-red-50 text-red-800'
-				: 'border border-emerald-200 bg-emerald-50 text-emerald-800';
-			echo '<p class="' . $cls . ' px-3 py-2 rounded">' . htmlspecialchars((string) ($m['message'] ?? '')) . '</p>';
+			$type = (string) ($m['type'] ?? 'success');
+			if ($type === 'error') {
+				$cls = 'border border-red-200 bg-red-50 text-red-800';
+			} elseif ($type === 'warning') {
+				$cls = 'border border-amber-200 bg-amber-50 text-amber-800';
+			} else {
+				$cls = 'border border-emerald-200 bg-emerald-50 text-emerald-800';
+			}
+			$msg = htmlspecialchars((string) ($m['message'] ?? ''), ENT_QUOTES, 'UTF-8');
+			echo '<p class="' . $cls . ' px-3 py-2 rounded text-sm">' . $msg . '</p>';
 		}
 		echo '</div>';
 	}
