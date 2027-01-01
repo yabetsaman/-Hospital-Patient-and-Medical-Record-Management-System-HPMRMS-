@@ -1,0 +1,5 @@
+
+backups/*.sql
+uploads/documents/*.pdf
+*.bak
+*.backup
